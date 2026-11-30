@@ -1,0 +1,131 @@
+{
+  "info": {
+    "name": "Syscone Supervisor Remarks / Incidents API",
+    "description": "Supervisor app requests for depot-scoped Staff and Driver incidents. Set baseUrl, supervisorCode and passcode, then run Login. Search People saves personId; Create Incident saves incidentId. All incident requests require an active Supervisor bearer token and depot assignment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000" },
+    { "key": "supervisorCode", "value": "" },
+    { "key": "passcode", "value": "" },
+    { "key": "accessToken", "value": "" },
+    { "key": "personId", "value": "" },
+    { "key": "incidentId", "value": "" },
+    { "key": "categoryId", "value": "" },
+    { "key": "subcategoryId", "value": "" },
+    { "key": "tripEntryId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Login as Supervisor",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/login",
+        "body": { "mode": "raw", "raw": "{\n  \"phone\": \"{{supervisorCode}}\",\n  \"passcode\": \"{{passcode}}\",\n  \"type\": \"supervisor\"\n}" },
+        "description": "phone is the supervisor's user code; passcode is six digits. Saves data.access_token."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "if (pm.response.code === 200) {",
+        "  const body = pm.response.json();",
+        "  if (body.data && body.data.access_token) pm.collectionVariables.set('accessToken', body.data.access_token);",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "Search Staff and Drivers",
+      "request": {
+        "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/incidents/people?search_text=&per_page=10&page=1",
+        "description": "Search name, code, ref code or phone. Optional type=staff or type=driver. Paginated response is in data; first match saves personId."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "if (pm.response.code === 200) {",
+        "  const rows = pm.response.json().data.data;",
+        "  if (rows && rows.length) pm.collectionVariables.set('personId', rows[0].id);",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "List Incidents for Person",
+      "request": {
+        "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/incidents/people/{{personId}}?per_page=10&page=1",
+        "description": "Newest incident date first. Returns data.data records and pagination metadata. created_at and updated_at use 23 Dec 2035 12:30 am format; *_iso fields retain machine-readable timestamps. incident_date is date-only (YYYY-MM-DD), with incident_date_display such as 23 Dec 2035."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "if (pm.response.code === 200) {",
+        "  const rows = pm.response.json().data.data;",
+        "  if (rows && rows.length) pm.collectionVariables.set('incidentId', rows[0].id);",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "Get Active Issue Categories",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/incidents/categories", "description": "The form can also offer Other by sending issue_category_id=other and custom_issue text." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "if (pm.response.code === 200) {",
+        "  const rows = pm.response.json().data;",
+        "  if (rows && rows.length) pm.collectionVariables.set('categoryId', rows[0].id);",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "Get Subcategories for Category",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/incidents/categories/{{categoryId}}/subcategories", "description": "Returns only active subcategories of the selected active category." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "if (pm.response.code === 200) {",
+        "  const rows = pm.response.json().data;",
+        "  if (rows && rows.length) pm.collectionVariables.set('subcategoryId', rows[0].id);",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "Search Trip Entry Codes",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/incidents/people/{{personId}}/trips?q=", "description": "Returns up to 20 entries in the supervisor's depot. For a Driver, returns only that driver's entries. Set q to filter by code." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "if (pm.response.code === 200) {",
+        "  const rows = pm.response.json().data;",
+        "  if (rows && rows.length) pm.collectionVariables.set('tripEntryId', rows[0].id);",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "Create Incident (Other Issue)",
+      "request": {
+        "method": "POST", "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/incidents/people/{{personId}}",
+        "body": { "mode": "raw", "raw": "{\n  \"incident_date\": \"2034-10-27\",\n  \"title\": \"Duty concern\",\n  \"priority\": \"medium\",\n  \"is_trip_related\": false,\n  \"issue_category_id\": \"other\",\n  \"custom_issue\": \"Late reporting\",\n  \"remarks\": \"Observed at the depot.\"\n}" },
+        "description": "Valid priorities: low, medium, high. For a master issue, use issue_category_id={{categoryId}}, issue_subcategory_id={{subcategoryId}}, and omit custom_issue. For a trip issue, set is_trip_related=true and trip_sheet_entry_id={{tripEntryId}}."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "if (pm.response.code === 201) {",
+        "  const record = pm.response.json().data;",
+        "  if (record && record.id) pm.collectionVariables.set('incidentId', record.id);",
+        "}"
+      ] } }]
+    },
+    {
+      "name": "View Incident",
+      "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/incidents/people/{{personId}}/{{incidentId}}" }
+    },
+    {
+      "name": "Edit Incident",
+      "request": {
+        "method": "PUT", "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/incidents/people/{{personId}}/{{incidentId}}",
+        "body": { "mode": "raw", "raw": "{\n  \"incident_date\": \"2034-10-27\",\n  \"title\": \"Updated duty concern\",\n  \"priority\": \"high\",\n  \"is_trip_related\": false,\n  \"issue_category_id\": \"other\",\n  \"custom_issue\": \"Late reporting\",\n  \"remarks\": \"Follow-up completed.\"\n}" },
+        "description": "Send the full form body. For a master issue or trip link, use the same fields described in Create Incident."
+      }
+    },
+    {
+      "name": "Delete Incident",
+      "request": { "method": "DELETE", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/incidents/people/{{personId}}/{{incidentId}}", "description": "Soft deletes the incident; the authenticated supervisor is recorded as deleted_by." }
+    }
+  ]
+}

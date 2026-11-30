@@ -15,8 +15,8 @@
 
     @php
         $profile = $record->controllerProfile;
-        $money = fn ($value) => filled($value) ? number_format((float) $value, 2) : '-';
-        $date = fn ($value) => $value ? $value->format('d-m-Y') : '-';
+        $money = fn($value) => filled($value) ? number_format((float) $value, 2) : '-';
+        $date = fn($value) => $value ? $value->format('d-m-Y') : '-';
     @endphp
 
     <section class="section dashboard">
@@ -25,26 +25,27 @@
                 <div class="main-table-container mt-3 bg-white">
                     <div class="row">
                         <div class="col-lg-12 mb-3">
-                            
-                            <div class="btn-group-print-cs">
-    <a href="{{ route('staff-management.index') }}" class="btn-back-print-cs">
-        <i class="fa-solid fa-arrow-left"></i>
-        <span>Back</span>
-    </a>
 
-    <a href="{{ route('controller-management.download-pdf', $record->id) }}" class="btn-download-print-cs">
-        <i class="fa-solid fa-file-pdf"></i>
-        <span>Download PDF</span>
-    </a>
-                            
-                            
-                            
-                            
-                        </div>
-                            
-                            
-                            
-                           
+                            <div class="btn-group-print-cs">
+                                <a href="{{ route('staff-management.index') }}" class="btn-back-print-cs">
+                                    <i class="fa-solid fa-arrow-left"></i>
+                                    <span>Back</span>
+                                </a>
+
+                                <a href="{{ route('controller-management.download-pdf', $record->id) }}"
+                                    class="btn-download-print-cs">
+                                    <i class="fa-solid fa-file-pdf"></i>
+                                    <span>Download PDF</span>
+                                </a>
+
+
+
+
+                            </div>
+
+
+
+
                         </div>
 
                         <div class="col-lg-12 mb-3">
@@ -71,7 +72,9 @@
                                     <li>Phone : <span>{{ $record->full_phone ?: '-' }}</span></li>
                                     <li>Date of Birth : <span>{{ $date($profile?->date_of_birth) }}</span></li>
                                     <li>Father's Name : <span>{{ $profile?->father_name ?: '-' }}</span></li>
-                                    <li>Role : <span>{{ $record->roles->pluck('name')->implode(', ') ?: 'Controller' }}</span></li>
+                                    <li>Role :
+                                        <span>{{ $record->roles->pluck('name')->implode(', ') ?: 'Controller' }}</span>
+                                    </li>
                                     <li>Depot : <span>{{ $profile?->depot?->name ?: '-' }}</span></li>
                                     <li>DOJ : <span>{{ $date($profile?->date_of_joining) }}</span></li>
                                     <li>Aadhaar Number : <span>{{ $profile?->aadhaar_number ?: '-' }}</span></li>
@@ -92,8 +95,10 @@
                                 <ul>
                                     <li><label>Country :</label> <span>{{ $profile?->country ?: '-' }}</span></li>
                                     <li><label>State :</label> <span>{{ $profile?->state?->name ?: '-' }}</span></li>
-                                    <li><label>District :</label> <span>{{ $profile?->district?->name ?: '-' }}</span></li>
-                                    <li><label>Location :</label> <span>{{ $profile?->location?->name ?: '-' }}</span></li>
+                                    <li><label>District :</label> <span>{{ $profile?->district?->name ?: '-' }}</span>
+                                    </li>
+                                    <li><label>Location :</label> <span>{{ $profile?->location?->name ?: '-' }}</span>
+                                    </li>
                                 </ul>
                             </div>
                         </div>
@@ -102,8 +107,10 @@
                             <div class="v-preview-widget s-preview-address">
                                 <h6>Employment Details</h6>
                                 <ul>
-                                    <li><label>Employment Type :</label> <span>{{ $profile?->employment_type_label ?: '-' }}</span></li>
-                                    <li><label>Joining Date :</label> <span>{{ $date($profile?->date_of_joining) }}</span></li>
+                                    <li><label>Employment Type :</label>
+                                        <span>{{ $profile?->employment_type_label ?: '-' }}</span></li>
+                                    <li><label>Joining Date :</label>
+                                        <span>{{ $date($profile?->date_of_joining) }}</span></li>
                                     <li><label>UAN :</label> <span>{{ $profile?->uan ?: '-' }}</span></li>
                                     <li><label>ESIC / WC :</label> <span>{{ $profile?->esic_wc ?: '-' }}</span></li>
                                 </ul>
@@ -115,12 +122,16 @@
                                 <ul>
                                     <li><label>Basic :</label> <span>{{ $money($profile?->basic) }}</span></li>
                                     <li><label>VDA :</label> <span>{{ $money($profile?->vda) }}</span></li>
-                                    <li><label>Basic + VDA :</label> <span>{{ $money($profile?->basic_vda) }}</span></li>
+                                    <li><label>Basic + VDA :</label> <span>{{ $money($profile?->basic_vda) }}</span>
+                                    </li>
                                     <li><label>HRA :</label> <span>{{ $money($profile?->hra) }}</span></li>
-                                    <li><label>Special Allowance :</label> <span>{{ $money($profile?->special_allowance) }}</span></li>
-                                    <li><label>Conveyance Allowance / Incentive :</label> <span>{{ $money($profile?->conveyance_allowance) }}</span></li>
+                                    <li><label>Special Allowance :</label>
+                                        <span>{{ $money($profile?->special_allowance) }}</span></li>
+                                    <li><label>Conveyance Allowance / Incentive :</label>
+                                        <span>{{ $money($profile?->conveyance_allowance) }}</span></li>
                                     <li><label>Bonus :</label> <span>{{ $money($profile?->bonus) }}</span></li>
-                                    <li><label>Gross Salary :</label> <span>{{ $money($profile?->gross_salary) }}</span></li>
+                                    <li><label>Gross Salary :</label> <span>{{ $money($profile?->gross_salary) }}</span>
+                                    </li>
                                 </ul>
                             </div>
                         </div>
@@ -128,7 +139,8 @@
                             <div class="v-preview-widget s-preview-address">
                                 <h6>Bank Details</h6>
                                 <ul>
-                                    <li><label>Account Number :</label> <span>{{ $profile?->bank_account_number ?: '-' }}</span></li>
+                                    <li><label>Account Number :</label>
+                                        <span>{{ $profile?->bank_account_number ?: '-' }}</span></li>
                                     <li><label>IFSC Code :</label> <span>{{ $profile?->ifsc_code ?: '-' }}</span></li>
                                 </ul>
                             </div>
@@ -143,8 +155,8 @@
                                             <div class="v-doc-preview s-doc-preview">
                                                 <p>{{ $document->documentType?->name ?: 'Document' }}</p>
                                                 <img src="{{ asset('assets/img/file.avif') }}" alt="Document">
-                                                <a href="#!" class="mb-3 view-document"
-                                                    data-bs-toggle="modal" data-bs-target="#viewDoc"
+                                                <a href="#!" class="mb-3 view-document" data-bs-toggle="modal"
+                                                    data-bs-target="#viewDoc"
                                                     data-preview="{{ route('controller-documents.preview', $document->id) }}"
                                                     data-download="{{ route('controller-documents.download', $document->id) }}">
                                                     View
@@ -169,6 +181,7 @@
                 </div>
             </div>
         </div>
+        @include('employee-incidents.profile-history')
     </section>
 
     <div class="modal fade" id="viewDoc" tabindex="-1" aria-labelledby="viewDocLabel" aria-hidden="true">
@@ -200,4 +213,3 @@
         </script>
     @endsection
 </x-app-layout>
-

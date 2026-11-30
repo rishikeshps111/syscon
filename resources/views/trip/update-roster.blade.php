@@ -2,12 +2,12 @@
 <x-app-layout>
     <section class="section dashboard section-top-padding">
         <div class="page-title">
-            <h3>Update Roaster</h3>
+            <h3>Update Roster</h3>
             <nav>
                 <ol class="breadcrumb">
                     <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">Home</a></li>
                     <li class="breadcrumb-item"><a href="{{ route('trips.index') }}">Trip Management</a></li>
-                    <li class="breadcrumb-item active">Update Roaster</li>
+                    <li class="breadcrumb-item active">Update Roster</li>
                 </ol>
             </nav>
         </div>
@@ -94,8 +94,8 @@
                         </div>
                          <div class="btns-group-container   mb-3" style="margin-left:0 !important; margin-bottom:0px !important;">
                     <a href="{{ route('trips.index') }}" class="bk-btn">Back</a>
-                    <button type="submit" class="add-btn m-0 js-loading-submit">Update Roasters</button>
-                    <button type="button" class="add-btn m-0" data-bs-toggle="modal" data-bs-target="#rosterImportModal">Update Roaster Via Import</button>
+                    <button type="submit" class="add-btn m-0 js-loading-submit">Update Rosters</button>
+                    <button type="button" class="add-btn m-0" data-bs-toggle="modal" data-bs-target="#rosterImportModal">Update Roster Via Import</button>
                 </div>
                     </div>
                 </div>

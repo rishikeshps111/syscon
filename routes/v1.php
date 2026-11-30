@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DriverManagementController;
+use App\Http\Controllers\Api\V1\EmployeeIncidentController;
 use App\Http\Controllers\Api\V1\GeneralSettingController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\StaffController;
@@ -26,9 +27,22 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::put('/device-token', [AuthController::class, 'updateDeviceToken'])->name('device-token.update');
         Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
 
+        Route::prefix('incidents')->name('incidents.')->group(function () {
+            Route::get('/people', [EmployeeIncidentController::class, 'peopleSearch'])->name('people');
+            Route::get('/categories', [EmployeeIncidentController::class, 'categories'])->name('categories');
+            Route::get('/categories/{category}/subcategories', [EmployeeIncidentController::class, 'subcategories'])->name('subcategories');
+            Route::get('/people/{user}/trips', [EmployeeIncidentController::class, 'tripSearch'])->name('trips');
+            Route::get('/people/{user}', [EmployeeIncidentController::class, 'index'])->name('index');
+            Route::post('/people/{user}', [EmployeeIncidentController::class, 'store'])->name('store');
+            Route::get('/people/{user}/{incident}', [EmployeeIncidentController::class, 'show'])->name('show');
+            Route::put('/people/{user}/{incident}', [EmployeeIncidentController::class, 'update'])->name('update');
+            Route::delete('/people/{user}/{incident}', [EmployeeIncidentController::class, 'destroy'])->name('destroy');
+        });
+
         Route::get('/staff', [StaffController::class, 'index'])->name('staff.index');
         Route::get('/staff/designations', [StaffController::class, 'designations'])->name('staff.designations');
-        Route::get('/staff/{staff}/documents', [StaffController::class, 'documents'])->name('staff.documents');
+        Route::get('/staff/{staff}/documents', [StaffController::class, 'documents'])->name('staff
+        .documents');
         Route::get('/staff/{staff}/documents/{document}/preview', [StaffController::class, 'previewDocument'])->name('staff.documents.preview');
         Route::get('/staff/{staff}/documents/{document}/download', [StaffController::class, 'downloadDocument'])->name('staff.documents.download');
         Route::get('/staff/{staff}/letters', [StaffController::class, 'letters'])->name('staff.letters');

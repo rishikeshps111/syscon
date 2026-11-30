@@ -2,8 +2,8 @@
 <x-app-layout>
     <section class="section dashboard section-top-padding">
         <div class="page-title">
-            <h3>Roaster Management</h3>
-            <nav><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ route('dashboard') }}">Home</a></li><li class="breadcrumb-item active">Roaster Management</li></ol></nav>
+            <h3>Roster Management</h3>
+            <nav><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ route('dashboard') }}">Home</a></li><li class="breadcrumb-item active">Roster Management</li></ol></nav>
         </div>
 
         <div class="main-table-container mb-3">
@@ -25,7 +25,7 @@
                 </div>
                 <div class="col-lg-3 mb-3">
                     <div class="btns-group-container" style="justify-content:flex-start !important;">
-                        <button type="button" class="add-btn m-0" id="generateRoster">Generate Roaster</button>
+                        <button type="button" class="add-btn m-0" id="generateRoster">Generate Roster</button>
                     </div>
                 </div>
             </div>

@@ -31,7 +31,7 @@
                     @endcan
                     @can('rosters.create')
                         <li>
-                            <a class="dropdown-item" href="{{ route('trips.roster.update', $row->id) }}">Update Roaster</a>
+                            <a class="dropdown-item" href="{{ route('trips.roster.update', $row->id) }}">Update Roster</a>
                         </li>
                     @endcan
                     @can('trips.edit')

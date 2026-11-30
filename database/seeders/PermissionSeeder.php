@@ -255,6 +255,15 @@ class PermissionSeeder extends Seeder
                 'staff-management.view',
                 'staff-management.view-salary',
             ],
+            'Issue Category Master' => [
+                'issue-categories.view', 'issue-categories.create', 'issue-categories.edit', 'issue-categories.delete', 'issue-categories.export', 'issue-categories.status',
+            ],
+            'Issue Subcategory Master' => [
+                'issue-subcategories.view', 'issue-subcategories.create', 'issue-subcategories.edit', 'issue-subcategories.delete', 'issue-subcategories.export', 'issue-subcategories.status',
+            ],
+            'Employee Incidents' => [
+                'employee-incidents.view', 'employee-incidents.create', 'employee-incidents.edit', 'employee-incidents.delete', 'employee-incidents.export',
+            ],
             'Controller Management' => [
                 'controller-management.create',
                 'controller-management.edit',

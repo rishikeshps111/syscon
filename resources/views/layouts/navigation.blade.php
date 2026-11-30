@@ -25,7 +25,7 @@
                         <span>Profile</span>
                     </a>
                 </li>
-                @canany(['prefixes.view', 'service-types.view', 'oem-types.view', 'vehicle-classifications.view', 'trip-natures.view',
+                @canany(['issue-categories.view', 'issue-subcategories.view', 'prefixes.view', 'service-types.view', 'oem-types.view', 'vehicle-classifications.view', 'trip-natures.view',
                     'document-types.view', 'complaint-categories.view', 'dor-account-responsibles.view',
                     'dor-kilometer-loss-reasons.view', 'depots.view', 'countries.view',
                     'nationalities.view', 'states.view', 'districts.view', 'locations.view', 'degree-levels.view',
@@ -36,7 +36,7 @@
                     'payment-types.view', 'payment-methods.view', 'lead-sources.view', 'lead-types.view',
                     'lead-statuses.view', 'action-plans.view', 'relations.view'])
                     <li class="nav-item">
-                        <a class="nav-link {{ request()->routeIs('prefixes.*', 'states.*', 'districts.*', 'locations.*', 'service-types.*', 'oem-types.*', 'vehicle-classifications.*', 'trip-natures.*', 'document-types.*', 'complaint-categories.*', 'dor-account-responsibles.*', 'dor-kilometer-loss-reasons.*', 'depots.*','service-codes.*') ? '' : 'collapsed' }}"
+                        <a class="nav-link {{ request()->routeIs('prefixes.*', 'states.*', 'districts.*', 'locations.*', 'service-types.*', 'oem-types.*', 'vehicle-classifications.*', 'trip-natures.*', 'document-types.*', 'complaint-categories.*', 'dor-account-responsibles.*', 'dor-kilometer-loss-reasons.*', 'driver-change-reasons.*', 'issue-masters.*', 'depots.*','service-codes.*') ? '' : 'collapsed' }}"
                             data-bs-target="#sidebarNav0" data-bs-toggle="collapse" href="#">
 
                             <i class="fa-solid fa-align-center"></i>
@@ -44,7 +44,7 @@
                             <i class="bi bi-chevron-down ms-auto"></i>
                         </a>
                         <ul id="sidebarNav0"
-                            class="nav-content collapse sub-menu {{ request()->routeIs('prefixes.*', 'states.*', 'districts.*', 'locations.*', 'service-types.*', 'oem-types.*', 'vehicle-classifications.*', 'trip-natures.*', 'document-types.*', 'complaint-categories.*', 'dor-account-responsibles.*', 'dor-kilometer-loss-reasons.*', 'depots.*', 'driver-change-reasons.*','service-codes.*') ? 'show' : '' }}"
+                            class="nav-content collapse sub-menu {{ request()->routeIs('prefixes.*', 'states.*', 'districts.*', 'locations.*', 'service-types.*', 'oem-types.*', 'vehicle-classifications.*', 'trip-natures.*', 'document-types.*', 'complaint-categories.*', 'dor-account-responsibles.*', 'dor-kilometer-loss-reasons.*', 'depots.*', 'driver-change-reasons.*', 'issue-masters.*', 'service-codes.*') ? 'show' : '' }}"
                             data-bs-parent="#sidebar-nav">
                             @can('prefixes.view')
                                 <li>
@@ -176,6 +176,9 @@
                                 </li>
                             @endcan
 
+                            @can('issue-categories.view')<li><a href="{{ route('issue-masters.index', 'categories') }}" class="{{ request()->is('issue-masters/categories') ? 'sub-active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Issue Categories</span></a></li>@endcan
+                            @can('issue-subcategories.view')<li><a href="{{ route('issue-masters.index', 'subcategories') }}" class="{{ request()->is('issue-masters/subcategories') ? 'sub-active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Issue Subcategories</span></a></li>@endcan
+
                         </ul>
                     </li>
                 @endcanany
@@ -216,6 +219,8 @@
                         'Supervisor' => 'supervisors',
                         default => null,
                     };
+                    $incidentEmployee = request()->routeIs('employee-incidents.*') ? request()->route('employee') : null;
+                    $incidentIsDriver = $incidentEmployee instanceof \App\Models\User && $incidentEmployee->hasRole('Driver');
                 @endphp
                 @canany(['branch-locations.view', 'departments.view', 'levels.view', 'designations.view',
                     'hrms-document-types.view', 'leave-types.view', 'shift-settings.view', 'holidays.view',
@@ -223,12 +228,12 @@
                     'supervisor-management.view', 'attendance-management.view', 'hr-letter-templates.view',
                     'salary-components.view', 'salary-templates.view', 'salary-processing.view', 'salary-reports.view', 'pf-files.view', 'salary-archives.view', 'salary-files.view', 'salary-slips.view', 'role-permissions.view', 'settings.view'])
                     <li class="nav-item">
-                        <a class="nav-link {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? '' : 'collapsed' }}"
+                        <a class="nav-link {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'employee-incidents.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? '' : 'collapsed' }}"
                             data-bs-target="#sidebarNav6" data-bs-toggle="collapse" href="#">
                             <i class="fa-solid fa-id-badge"></i><span>HRMS</span><i class="bi bi-chevron-down ms-auto"></i>
                         </a>
                         <ul id="sidebarNav6"
-                            class="nav-content collapse sub-menu {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? 'show' : '' }}"
+                            class="nav-content collapse sub-menu {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'employee-incidents.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? 'show' : '' }}"
                             data-bs-parent="#sidebar-nav">
                             @can('branch-locations.view')
                                 <li>
@@ -345,7 +350,7 @@
                             @canany(['staff-management.view', 'housekeeping-management.view', 'controller-management.view', 'supervisor-management.view'])
                                 <li>
                                     <a href="{{ route('staff-management.index') }}"
-                                        class="{{ request()->routeIs('staff-management.*', 'housekeeping-management.*', 'controller-management.*', 'supervisor-management.*') || in_array($bulkImportModule, ['staff', 'housekeeping', 'controllers', 'supervisors'], true) || in_array($letterUserModule, ['staff', 'housekeeping', 'controllers', 'supervisors'], true) ? 'sub-active' : '' }}">
+                                        class="{{ request()->routeIs('staff-management.*', 'housekeeping-management.*', 'controller-management.*', 'supervisor-management.*') || (request()->routeIs('employee-incidents.*') && $incidentEmployee && ! $incidentIsDriver) || in_array($bulkImportModule, ['staff', 'housekeeping', 'controllers', 'supervisors'], true) || in_array($letterUserModule, ['staff', 'housekeeping', 'controllers', 'supervisors'], true) ? 'sub-active' : '' }}">
                                         <i class="fa-solid fa-arrow-up-right-from-square"></i><span>Staff Management</span>
                                     </a>
                                 </li>
@@ -353,7 +358,7 @@
                             @can('driver-management.view')
                                 <li>
                                     <a href="{{ route('driver-management.index') }}"
-                                        class="{{ request()->routeIs('driver-management.*') || $bulkImportModule === 'drivers' || $letterUserModule === 'drivers' ? 'sub-active' : '' }}">
+                                        class="{{ request()->routeIs('driver-management.*') || (request()->routeIs('employee-incidents.*') && $incidentIsDriver) || $bulkImportModule === 'drivers' || $letterUserModule === 'drivers' ? 'sub-active' : '' }}">
                                         <i class="fa-solid fa-arrow-up-right-from-square"></i><span>Driver Management</span>
                                     </a>
                                 </li>
@@ -593,7 +598,7 @@
                         <a class="nav-link {{ request()->routeIs('rosters.*') ? '' : 'collapsed' }}"
                             data-bs-target="#sidebarRoasterManagement" data-bs-toggle="collapse" href="#">
                             <i class="fa-regular fa-user-clock"></i>
-                            <span>Roaster</span>
+                            <span>Roster</span>
                             <i class="bi bi-chevron-down ms-auto"></i>
                         </a>
                         <ul id="sidebarRoasterManagement"
@@ -612,7 +617,7 @@
                                 <a href="{{ route('rosters.index') }}"
                                     class="{{ request()->routeIs('rosters.index', 'rosters.edit', 'rosters.show') ? 'sub-active' : '' }}">
                                     <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                                    <span>Manage Roaster</span>
+                                    <span>Manage Roster</span>
                                 </a>
                             </li>
                         </ul>

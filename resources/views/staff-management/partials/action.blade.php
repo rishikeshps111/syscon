@@ -33,6 +33,9 @@
             <ul class="dropdown-menu dromenu-cs">
                 <li><a class="dropdown-item" href="{{ route($module . '.show', $row) }}">View Details</a></li>
                 <li><a class="dropdown-item" href="{{ route($documentRoute, $row) }}">Documents</a></li>
+                @can('employee-incidents.view')
+                    <li><a class="dropdown-item" href="{{ route('employee-incidents.index', $row) }}">Remarks / Incidents</a>
+                </li>@endcan
                 @can('hr-letters.generate')
                     <li><a class="dropdown-item" href="{{ route('hr-letters.create', $row) }}">Generate Letter</a></li>
                 @endcan
@@ -40,19 +43,24 @@
                     <li><a class="dropdown-item" href="{{ route('hr-letters.index', $row) }}">View Letters</a></li>
                 @endcan
                 @if(in_array($role, ['Controller', 'Supervisor'], true))
-                    <li><a class="dropdown-item" href="{{ route($module . '.depot-assignments.index', $row) }}">Assign Depot</a></li>
+                    <li><a class="dropdown-item" href="{{ route($module . '.depot-assignments.index', $row) }}">Assign Depot</a>
+                    </li>
                     @if($canEdit)
-                        <li><a class="dropdown-item regenerate-passcode" href="#" data-url="{{ route($module . '.regenerate-passcode', $row) }}">Regenerate Passcode</a></li>
+                        <li><a class="dropdown-item regenerate-passcode" href="#"
+                                data-url="{{ route($module . '.regenerate-passcode', $row) }}">Regenerate Passcode</a></li>
                     @endif
                 @endif
                 @if($role === 'Staff' && $canEdit)
                     @if($row->staff_api_enabled)
                         @if($row->is_active)
-                            <li><a class="dropdown-item regenerate-passcode" href="#" data-url="{{ route('staff-management.regenerate-passcode', $row) }}">Regenerate Passcode</a></li>
+                            <li><a class="dropdown-item regenerate-passcode" href="#"
+                                    data-url="{{ route('staff-management.regenerate-passcode', $row) }}">Regenerate Passcode</a></li>
                         @endif
-                        <li><a class="dropdown-item staff-api-disable" href="#" data-url="{{ route('staff-management.disable-api', $row) }}">Disable Application Status</a></li>
+                        <li><a class="dropdown-item staff-api-disable" href="#"
+                                data-url="{{ route('staff-management.disable-api', $row) }}">Disable Application Status</a></li>
                     @elseif($row->is_active)
-                        <li><a class="dropdown-item staff-api-enable" href="#" data-url="{{ route('staff-management.enable-api', $row) }}">Enable Application Status</a></li>
+                        <li><a class="dropdown-item staff-api-enable" href="#"
+                                data-url="{{ route('staff-management.enable-api', $row) }}">Enable Application Status</a></li>
                     @endif
                 @endif
             </ul>

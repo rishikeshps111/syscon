@@ -6,7 +6,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <div>
-                    <h5 class="modal-title modal-title-cs" id="rosterImportTitle">Update Roaster Via Import</h5>
+                    <h5 class="modal-title modal-title-cs" id="rosterImportTitle">Update Roster Via Import</h5>
                     <div class="ri-subtitle">{{ $record->code ?: 'Selected trip' }} &middot; Import driver assignments
                         from Excel</div>
                 </div>
@@ -66,7 +66,7 @@
                                 preview.</li>
                         </ul>
                     </details>
-                    <div class="ri-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>No roasters
+                    <div class="ri-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>No rosters
                             are updated until you confirm. Keep this window open during processing.</span></div>
                     <div class="alert alert-info ri-progress d-none" data-import-progress>
                         <div role="status" aria-live="polite" data-import-status></div>

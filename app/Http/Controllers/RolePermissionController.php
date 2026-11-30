@@ -167,6 +167,8 @@ class RolePermissionController extends Controller implements HasMiddleware
                     ['label' => 'DOR Account Responsible', 'permissions' => $this->crud('dor-account-responsibles')],
                     ['label' => 'DOR KM Loss Reasons', 'permissions' => $this->crud('dor-kilometer-loss-reasons')],
                     ['label' => 'Reason for Driver Change', 'permissions' => $this->crudWithActions('driver-change-reasons')],
+                    ['label' => 'Issue Categories', 'permissions' => $this->crudWithActions('issue-categories')],
+                    ['label' => 'Issue Subcategories', 'permissions' => $this->crudWithActions('issue-subcategories')],
                 ],
             ],
             [
@@ -189,6 +191,7 @@ class RolePermissionController extends Controller implements HasMiddleware
                     ['label' => 'Holiday', 'permissions' => $this->crud('holidays')],
                     ['label' => 'Staff Management', 'permissions' => array_merge($this->crud('staff-management'), ['staff-management.view-salary'])],
                     ['label' => 'Driver Management', 'permissions' => array_merge($this->crud('driver-management'), ['driver-management.view-salary'])],
+                    ['label' => 'Employee Incidents', 'permissions' => [...$this->crud('employee-incidents'), 'employee-incidents.export']],
                     // ['label' => 'Housekeeping Management', 'permissions' => $this->crud('housekeeping-management')],
                     // ['label' => 'Controller Management', 'permissions' => $this->crud('controller-management')],
                     // ['label' => 'Supervisor Management', 'permissions' => $this->crud('supervisor-management')],

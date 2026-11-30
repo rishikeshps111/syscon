@@ -29,7 +29,8 @@
                     <div class="row">
                         <div class="col-lg-12 mb-3">
                             <div class="btn-group-print-cs">
-                                <a href="{{ route('staff-management.index') }}" class="btn-back-print-cs"><i class="fa-solid fa-arrow-left"></i>Back</a>
+                                <a href="{{ route('staff-management.index') }}" class="btn-back-print-cs"><i
+                                        class="fa-solid fa-arrow-left"></i>Back</a>
                                 <a href="{{ route('housekeeping-management.download-pdf', $record->id) }}"
                                     class="btn-download-print-cs"><i class="fa-solid fa-file-pdf"></i>Download PDF</a>
                             </div>
@@ -93,13 +94,15 @@
                                 <h6>Employment Details</h6>
                                 <ul>
                                     <li><label>Employment Type :</label>
-                                        <span>{{ $profile?->employment_type_label ?: '-' }}</span></li>
+                                        <span>{{ $profile?->employment_type_label ?: '-' }}</span>
+                                    </li>
                                     <li><label>Joining Date :</label> <span>{{ $date($profile?->joining_date) }}</span>
                                     </li>
                                     <li><label>Salary :</label> <span>{{ $money($profile?->salary) }}</span></li>
                                     <li><label>Depot :</label> <span>{{ $profile?->depot?->name ?: '-' }}</span></li>
                                     <li><label>Branch :</label>
-                                        <span>{{ $profile?->branchLocation?->name ?: '-' }}</span></li>
+                                        <span>{{ $profile?->branchLocation?->name ?: '-' }}</span>
+                                    </li>
                                 </ul>
                             </div>
                         </div>
@@ -109,17 +112,20 @@
                                 <h6>Emergency & Medical</h6>
                                 <ul>
                                     <li><label>Emergency Contact :</label>
-                                        <span>{{ $profile?->emergency_contact_name ?: '-' }}</span></li>
+                                        <span>{{ $profile?->emergency_contact_name ?: '-' }}</span>
+                                    </li>
                                     <li><label>Emergency Phone :</label> <span>{{ $emergencyPhone ?: '-' }}</span></li>
                                     <li><label>Medical Fitness Expiry :</label>
-                                        <span>{{ $date($profile?->medical_fitness_expiry) }}</span></li>
+                                        <span>{{ $date($profile?->medical_fitness_expiry) }}</span>
+                                    </li>
                                 </ul>
                             </div>
                             <div class="v-preview-widget s-preview-address" style="height: unset;">
                                 <h6>Bank Details</h6>
                                 <ul>
                                     <li><label>Account Number :</label>
-                                        <span>{{ $profile?->account_number ?: '-' }}</span></li>
+                                        <span>{{ $profile?->account_number ?: '-' }}</span>
+                                    </li>
                                     <li><label>IFSC Code :</label> <span>{{ $profile?->ifsc_code ?: '-' }}</span></li>
                                 </ul>
                             </div>
@@ -130,9 +136,11 @@
                                 <h6>Status & Verification</h6>
                                 <ul>
                                     <li><label>Police Verification :</label>
-                                        <span>{{ $verification($profile?->police_verification_status) }}</span></li>
+                                        <span>{{ $verification($profile?->police_verification_status) }}</span>
+                                    </li>
                                     <li><label>Verification Status :</label>
-                                        <span>{{ $verification($profile?->verification_status) }}</span></li>
+                                        <span>{{ $verification($profile?->verification_status) }}</span>
+                                    </li>
                                 </ul>
                             </div>
                         </div>
@@ -172,6 +180,7 @@
                 </div>
             </div>
         </div>
+        @include('employee-incidents.profile-history')
     </section>
 
     <div class="modal fade" id="viewDoc" tabindex="-1" aria-labelledby="viewDocLabel" aria-hidden="true">

@@ -5,7 +5,6 @@ namespace Database\Seeders;
 use App\Models\Prefix;
 use App\Models\Roster;
 use App\Models\Trip;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class PrefixSeeder extends Seeder
@@ -43,6 +42,8 @@ class PrefixSeeder extends Seeder
             ['prefix' => 'SUP', 'module' => 'Supervisor Management Module', 'is_active' => true],
             ['prefix' => 'DRV', 'module' => 'Driver Management Module', 'is_active' => true],
             ['prefix' => 'CMP', 'module' => 'Complaint Module', 'is_active' => true],
+            ['prefix' => 'ISC', 'module' => 'Issue Category Module', 'is_active' => true],
+            ['prefix' => 'ISS', 'module' => 'Issue Subcategory Module', 'is_active' => true],
             ['prefix' => 'OEM', 'module' => 'OEM Module', 'is_active' => true],
         ];
 

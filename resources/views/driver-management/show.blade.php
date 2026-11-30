@@ -15,9 +15,9 @@
 
     @php
         $profile = $record->driverProfile;
-        $money = fn ($value) => filled($value) ? number_format((float) $value, 2) : '-';
-        $date = fn ($value) => $value ? $value->format('d-m-Y') : '-';
-        $verification = fn ($value) => \App\Models\DriverProfile::VERIFICATION_STATUSES[$value] ?? '-';
+        $money = fn($value) => filled($value) ? number_format((float) $value, 2) : '-';
+        $date = fn($value) => $value ? $value->format('d-m-Y') : '-';
+        $verification = fn($value) => \App\Models\DriverProfile::VERIFICATION_STATUSES[$value] ?? '-';
         $alternatePhone = trim(($profile?->alternate_country_code ?? '') . ' ' . ($profile?->alternate_phone ?? ''));
         $emergencyPhone = trim(($profile?->emergency_country_code ?? '') . ' ' . ($profile?->emergency_contact_no ?? ''));
     @endphp
@@ -28,18 +28,19 @@
                 <div class="main-table-container mt-3 bg-white">
                     <div class="row">
                         <div class="col-lg-12 mb-3">
-                             <div class="btn-group-print-cs">
-    <a href="{{ route('driver-management.index') }}" class="btn-back-print-cs">
-        <i class="fa-solid fa-arrow-left"></i>
-        <span>Back</span>
-    </a>
+                            <div class="btn-group-print-cs">
+                                <a href="{{ route('driver-management.index') }}" class="btn-back-print-cs">
+                                    <i class="fa-solid fa-arrow-left"></i>
+                                    <span>Back</span>
+                                </a>
 
-    <a href="{{ route('driver-management.download-pdf', $record->id) }}" class="btn-download-print-cs">
-        <i class="fa-solid fa-file-pdf"></i>
-        <span>Download PDF</span>
-    </a>
-</div>
-                            
+                                <a href="{{ route('driver-management.download-pdf', $record->id) }}"
+                                    class="btn-download-print-cs">
+                                    <i class="fa-solid fa-file-pdf"></i>
+                                    <span>Download PDF</span>
+                                </a>
+                            </div>
+
                         </div>
 
                         <div class="col-lg-12 mb-3">
@@ -69,7 +70,8 @@
                                     <li>Aadhaar Number : <span>{{ $profile?->aadhaar_number ?: '-' }}</span></li>
                                     <li>License Type : <span>{{ $profile?->license_type_label ?: '-' }}</span></li>
                                     <li>License Expiry : <span>{{ $date($profile?->expiry_date) }}</span></li>
-                                    <li>Role : <span>{{ $record->roles->pluck('name')->implode(', ') ?: 'Driver' }}</span></li>
+                                    <li>Role :
+                                        <span>{{ $record->roles->pluck('name')->implode(', ') ?: 'Driver' }}</span></li>
                                     <li>Status :
                                         @if ($record->is_active)
                                             <span class="status-green">Active</span>
@@ -88,7 +90,8 @@
                                     <li><label>Address :</label> <span>{{ $profile?->address ?: '-' }}</span></li>
                                     <li><label>Country :</label> <span>{{ $profile?->country ?: '-' }}</span></li>
                                     <li><label>State :</label> <span>{{ $profile?->state?->name ?: '-' }}</span></li>
-                                    <li><label>District :</label> <span>{{ $profile?->district?->name ?: '-' }}</span></li>
+                                    <li><label>District :</label> <span>{{ $profile?->district?->name ?: '-' }}</span>
+                                    </li>
                                     <li><label>City :</label> <span>{{ $profile?->location?->name ?: '-' }}</span></li>
                                     <li><label>Pincode :</label> <span>{{ $profile?->pincode ?: '-' }}</span></li>
                                 </ul>
@@ -99,12 +102,17 @@
                             <div class="v-preview-widget s-preview-address">
                                 <h6>License Details</h6>
                                 <ul>
-                                    <li><label>License Number :</label> <span>{{ $profile?->license_number ?: '-' }}</span></li>
-                                    <li><label>License Type :</label> <span>{{ $profile?->license_type_label ?: '-' }}</span></li>
+                                    <li><label>License Number :</label>
+                                        <span>{{ $profile?->license_number ?: '-' }}</span></li>
+                                    <li><label>License Type :</label>
+                                        <span>{{ $profile?->license_type_label ?: '-' }}</span></li>
                                     <li><label>Issue Date :</label> <span>{{ $date($profile?->issue_date) }}</span></li>
-                                    <li><label>Expiry Date :</label> <span>{{ $date($profile?->expiry_date) }}</span></li>
-                                    <li><label>Badge Number :</label> <span>{{ $profile?->badge_number ?: '-' }}</span></li>
-                                    <li><label>Badge Expiry :</label> <span>{{ $date($profile?->badge_expiry_date) }}</span></li>
+                                    <li><label>Expiry Date :</label> <span>{{ $date($profile?->expiry_date) }}</span>
+                                    </li>
+                                    <li><label>Badge Number :</label> <span>{{ $profile?->badge_number ?: '-' }}</span>
+                                    </li>
+                                    <li><label>Badge Expiry :</label>
+                                        <span>{{ $date($profile?->badge_expiry_date) }}</span></li>
                                 </ul>
                             </div>
                         </div>
@@ -113,14 +121,17 @@
                             <div class="v-preview-widget s-preview-address">
                                 <h6>Employment Details</h6>
                                 <ul>
-                                    <li><label>Employment Type :</label> <span>{{ $profile?->employment_type_label ?: '-' }}</span></li>
-                                    <li><label>Joining Date :</label> <span>{{ $date($profile?->joining_date) }}</span></li>
+                                    <li><label>Employment Type :</label>
+                                        <span>{{ $profile?->employment_type_label ?: '-' }}</span></li>
+                                    <li><label>Joining Date :</label> <span>{{ $date($profile?->joining_date) }}</span>
+                                    </li>
                                     <li><label>UAN :</label> <span>{{ $profile?->uan ?: '-' }}</span></li>
                                     <li><label>WC Policy :</label> <span>{{ $profile?->wc_policy ?: '-' }}</span></li>
                                     <li><label>PAN :</label> <span>{{ $profile?->pan_number ?: '-' }}</span></li>
                                     <li><label>Salary :</label> <span>{{ $money($profile?->salary) }}</span></li>
                                     <li><label>Depot :</label> <span>{{ $profile?->depot?->name ?: '-' }}</span></li>
-                                    <li><label>Branch :</label> <span>{{ $profile?->branchLocation?->name ?: '-' }}</span></li>
+                                    <li><label>Branch :</label>
+                                        <span>{{ $profile?->branchLocation?->name ?: '-' }}</span></li>
                                 </ul>
                             </div>
                         </div>
@@ -129,15 +140,18 @@
                             <div class="v-preview-widget s-preview-address mb-3" style="height: unset;">
                                 <h6>Emergency & Medical</h6>
                                 <ul>
-                                    <li><label>Emergency Contact :</label> <span>{{ $profile?->emergency_contact_name ?: '-' }}</span></li>
+                                    <li><label>Emergency Contact :</label>
+                                        <span>{{ $profile?->emergency_contact_name ?: '-' }}</span></li>
                                     <li><label>Emergency Phone :</label> <span>{{ $emergencyPhone ?: '-' }}</span></li>
-                                    <li><label>Medical Fitness Expiry :</label> <span>{{ $date($profile?->medical_fitness_expiry) }}</span></li>
+                                    <li><label>Medical Fitness Expiry :</label>
+                                        <span>{{ $date($profile?->medical_fitness_expiry) }}</span></li>
                                 </ul>
                             </div>
                             <div class="v-preview-widget s-preview-address" style="height: unset;">
                                 <h6>Bank Details</h6>
                                 <ul>
-                                    <li><label>Account Number :</label> <span>{{ $profile?->account_number ?: '-' }}</span></li>
+                                    <li><label>Account Number :</label>
+                                        <span>{{ $profile?->account_number ?: '-' }}</span></li>
                                     <li><label>IFSC Code :</label> <span>{{ $profile?->ifsc_code ?: '-' }}</span></li>
                                 </ul>
                             </div>
@@ -147,8 +161,10 @@
                             <div class="v-preview-widget s-preview-address">
                                 <h6>Status & Verification</h6>
                                 <ul>
-                                    <li><label>Police Verification :</label> <span>{{ $verification($profile?->police_verification_status) }}</span></li>
-                                    <li><label>Verification Status :</label> <span>{{ $verification($profile?->verification_status) }}</span></li>
+                                    <li><label>Police Verification :</label>
+                                        <span>{{ $verification($profile?->police_verification_status) }}</span></li>
+                                    <li><label>Verification Status :</label>
+                                        <span>{{ $verification($profile?->verification_status) }}</span></li>
                                 </ul>
                             </div>
                         </div>
@@ -162,8 +178,8 @@
                                             <div class="v-doc-preview s-doc-preview">
                                                 <p>{{ $document->documentType?->name ?: 'Document' }}</p>
                                                 <img src="{{ asset('assets/img/file.avif') }}" alt="Document">
-                                                <a href="#!" class="mb-3 view-document"
-                                                    data-bs-toggle="modal" data-bs-target="#viewDoc"
+                                                <a href="#!" class="mb-3 view-document" data-bs-toggle="modal"
+                                                    data-bs-target="#viewDoc"
                                                     data-preview="{{ route('driver-documents.preview', $document->id) }}"
                                                     data-download="{{ route('driver-documents.download', $document->id) }}">
                                                     View
@@ -188,6 +204,7 @@
                 </div>
             </div>
         </div>
+        @include('employee-incidents.profile-history')
     </section>
 
     <div class="modal fade" id="viewDoc" tabindex="-1" aria-labelledby="viewDocLabel" aria-hidden="true">

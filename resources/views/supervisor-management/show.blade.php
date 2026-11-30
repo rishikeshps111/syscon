@@ -26,7 +26,8 @@
                     <div class="row">
                         <div class="col-lg-12 mb-3">
                             <div class="btn-group-print-cs">
-                                <a href="{{ route('staff-management.index') }}" class="btn-back-print-cs"><i class="fa-solid fa-arrow-left"></i>Back</a>
+                                <a href="{{ route('staff-management.index') }}" class="btn-back-print-cs"><i
+                                        class="fa-solid fa-arrow-left"></i>Back</a>
                                 <a href="{{ route('supervisor-management.download-pdf', $record->id) }}"
                                     class="btn-download-print-cs"><i class="fa-solid fa-file-pdf"></i>Download PDF</a>
                             </div>
@@ -92,9 +93,11 @@
                                 <h6>Employment Details</h6>
                                 <ul>
                                     <li><label>Employment Type :</label>
-                                        <span>{{ $profile?->employment_type_label ?: '-' }}</span></li>
+                                        <span>{{ $profile?->employment_type_label ?: '-' }}</span>
+                                    </li>
                                     <li><label>Joining Date :</label>
-                                        <span>{{ $date($profile?->date_of_joining) }}</span></li>
+                                        <span>{{ $date($profile?->date_of_joining) }}</span>
+                                    </li>
                                     <li><label>UAN :</label> <span>{{ $profile?->uan ?: '-' }}</span></li>
                                     <li><label>ESIC / WC :</label> <span>{{ $profile?->esic_wc ?: '-' }}</span></li>
                                 </ul>
@@ -110,9 +113,11 @@
                                     </li>
                                     <li><label>HRA :</label> <span>{{ $money($profile?->hra) }}</span></li>
                                     <li><label>Special Allowance :</label>
-                                        <span>{{ $money($profile?->special_allowance) }}</span></li>
+                                        <span>{{ $money($profile?->special_allowance) }}</span>
+                                    </li>
                                     <li><label>Conveyance Allowance / Incentive :</label>
-                                        <span>{{ $money($profile?->conveyance_allowance) }}</span></li>
+                                        <span>{{ $money($profile?->conveyance_allowance) }}</span>
+                                    </li>
                                     <li><label>Bonus :</label> <span>{{ $money($profile?->bonus) }}</span></li>
                                     <li><label>Gross Salary :</label> <span>{{ $money($profile?->gross_salary) }}</span>
                                     </li>
@@ -124,7 +129,8 @@
                                 <h6>Bank Details</h6>
                                 <ul>
                                     <li><label>Account Number :</label>
-                                        <span>{{ $profile?->bank_account_number ?: '-' }}</span></li>
+                                        <span>{{ $profile?->bank_account_number ?: '-' }}</span>
+                                    </li>
                                     <li><label>IFSC Code :</label> <span>{{ $profile?->ifsc_code ?: '-' }}</span></li>
                                 </ul>
                             </div>
@@ -165,6 +171,7 @@
                 </div>
             </div>
         </div>
+        @include('employee-incidents.profile-history')
     </section>
 
     <div class="modal fade" id="viewDoc" tabindex="-1" aria-labelledby="viewDocLabel" aria-hidden="true">

@@ -27,6 +27,9 @@
                             data-url="{{ route('driver-management.qr-code', $row->id) }}">View QR</a></li>
                     <li><a class="dropdown-item" href="{{ route('driver-management.documents.index', $row->id) }}">Documents</a>
                     </li>
+                    @can('employee-incidents.view')
+                        <li><a class="dropdown-item" href="{{ route('employee-incidents.index', $row) }}">Remarks / Incidents</a>
+                    </li>@endcan
                     @can('hr-letters.generate')
                         <li><a class="dropdown-item" href="{{ route('hr-letters.create', $row->id) }}">Generate Letter</a></li>
                     @endcan
