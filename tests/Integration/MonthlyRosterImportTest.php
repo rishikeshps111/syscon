@@ -836,8 +836,10 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         \App\Models\UserDeviceToken::create(['user_id' => $this->oldDriver->user_id, 'app_type' => 'driver', 'token' => 'driver-token']);
         $this->roster->update(['reporting_time' => '07:40']);
         $firebase = \Mockery::mock(\App\Services\FirebaseMessaging::class);
-        $firebase->shouldReceive('send')->once()->withArgs(function ($token, $title, $body, $data, $appType) {
+        $firebase->shouldReceive('send')->once()->withArgs(function ($token, $title, $body, $data, $appType, $recipient) {
             return $token === 'driver-token' && $title === 'Trip Allocated' && $appType === 'driver'
+                && $recipient === ['user_id' => $this->oldDriver->user_id,
+                    'user_name' => $this->oldDriver->user->name, 'user_code' => $this->oldDriver->user->code]
                 && str_contains($body, 'TRP2026#0051-0476') && str_contains($body, '08:00 am')
                 && str_contains($body, '07:40 am') && $data['trip_no'] === 'TRP2026#0051-0476'
                 && $data['trip_date'] === '2026-09-08' && $data['trip_time'] === '08:00'
@@ -900,7 +902,7 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
     public function test_running_trip_without_roster_is_identified_and_completed_trip_is_excluded(): void
     {
         $running = $this->entryOn('2026-09-07', ['code' => 'RUNNING-OTHER', 'service_code' => 'RUN',
-            'driver_profile_id' => $this->freeDriver->id, 'actual_start_time' => '23:00', 'departure_time' => '22:00', 'arrival_time' => '07:00']);
+            'driver_profile_id' => $this->freeDriver->id, 'actual_start_time' => '23:00', 'departure_time' => '22:00', 'arrival_time' => '09:00']);
         $ready = $this->preview($this->prepare([['TRP2026#0051-0476', '08-09-2026', '001', 'Driver Two', '']]));
         $row = $this->rows($ready)[0];
         $this->assertSame('issue', $row['status']);
@@ -913,6 +915,23 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $ready = $this->preview($this->prepare([['TRP2026#0051-0476', '08-09-2026', '001', 'Driver Two', '']]));
         $this->assertSame('ready_update', $this->rows($ready)[0]['status']);
         $this->assertSame([], $this->rows($ready)[0]['conflicts']);
+    }
+
+    public function test_december_import_ignores_august_in_progress_roster_and_unfinished_trip(): void
+    {
+        $this->entry->sheet->update(['date' => '2026-12-08']);
+        $this->roster->update(['duty_date' => '2026-12-08']);
+        $this->freeDriver->update(['expiry_date' => '2027-01-01']);
+        $oldEntry = $this->entryOn('2026-08-25', ['code' => 'TRP2026#0016-0008', 'service_code' => 'ED08',
+            'driver_profile_id' => $this->freeDriver->id, 'actual_start_time' => '16:15',
+            'departure_time' => '16:15', 'arrival_time' => '20:30']);
+        $this->rosterFor($this->freeDriver, ['status' => 'in_progress', 'duty_date' => '2026-08-25',
+            'shift_start_time' => '16:15', 'shift_end_time' => '20:30'])->tripSheetEntries()->attach($oldEntry);
+
+        $ready = $this->preview($this->prepare([['TRP2026#0051-0476', '08-12-2026', '001', 'Driver Two', '']]));
+        $row = $this->rows($ready)[0];
+        $this->assertSame('ready_update', $row['status']);
+        $this->assertSame([], $row['conflicts']);
     }
 
     public function test_all_shared_conflicting_trip_entries_are_listed_without_duplicates(): void

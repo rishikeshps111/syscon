@@ -57,28 +57,44 @@ class TripAssignmentContext
                 $query->where(fn ($query) => $query
                     ->whereDate('duty_date', '>=', $start->copy()->subDay()->toDateString())
                     ->whereDate('duty_date', '<=', $end->toDateString()))
-                    ->orWhereNull('duty_date')
-                    // An overdue roster still reserves its driver and vehicle.
-                    ->orWhere(fn ($query) => $query->where('status', 'in_progress')->whereDate('duty_date', '<=', $end));
+                    ->orWhereNull('duty_date');
             })->when($lock, fn ($query) => $query->lockForUpdate())->get()->filter(function ($other) use ($start, $end, $field) {
                 if (! $other->duty_date || ! $other->shift_start_time || ! $other->shift_end_time) {
                     return true;
                 }
                 [$otherStart, $otherEnd] = $this->window($other, $field);
 
-                return $otherStart->lt($end) && ($otherEnd->gt($start) || $other->status === 'in_progress');
+                return $otherStart->lt($end) && $otherEnd->gt($start);
             })->pluck($field)->map(fn ($id) => (int) $id)->unique()->all();
 
-        $running = TripSheetEntry::query()->whereIn($field, $ids)
+        $running = $this->runningEntries($context, $field, $ids, $lock)
+            ->pluck($field)->map(fn ($id) => (int) $id)->all();
+
+        return array_values(array_unique(array_merge($busy, $running)));
+    }
+
+    public function runningEntries(Roster $context, string $field, array $ids, bool $lock = false): \Illuminate\Support\Collection
+    {
+        [$start, $end] = $this->window($context, $field);
+
+        return TripSheetEntry::query()->whereIn($field, $ids)
             ->when($context->id, fn ($query) => $query->whereDoesntHave('rosters', fn ($query) => $query->where('rosters.id', $context->id)))
             ->whereNotIn('status', ['cancelled', 'verification_completed'])
             ->where(fn ($query) => $query->where('status', 'initial_verification_completed')->orWhereNotNull('actual_start_time'))
             ->whereNull('actual_reach_time')
             ->where(fn ($query) => $query->where('is_final_verified', false)->orWhereNull('is_final_verified'))
+            ->whereHas('sheet', fn ($query) => $query->whereDate('date', '>=', $start->copy()->subDay()->toDateString())
+                ->whereDate('date', '<=', $end->toDateString()))
+            ->with('sheet.trip')
             ->when($lock, fn ($query) => $query->lockForUpdate())
-            ->pluck($field)->map(fn ($id) => (int) $id)->all();
+            ->get()->filter(function ($entry) use ($start, $end) {
+                if (! $entry->sheet?->date || ! $entry->departure_time || ! $entry->arrival_time) return true;
+                $entryStart = Carbon::parse($entry->sheet->date->toDateString().' '.$entry->departure_time);
+                $entryEnd = Carbon::parse($entry->sheet->date->toDateString().' '.$entry->arrival_time);
+                if ($entryEnd->lte($entryStart)) $entryEnd->addDay();
 
-        return array_values(array_unique(array_merge($busy, $running)));
+                return $entryStart->lt($end) && $entryEnd->gt($start);
+            });
     }
 
     public function window(Roster $roster, string $field = 'driver_profile_id'): array

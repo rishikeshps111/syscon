@@ -109,12 +109,12 @@ class TripDriverApiTest extends TripAssignmentTestCase
         $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
     }
 
-    public function test_completed_roster_is_free_but_overdue_in_progress_roster_is_not(): void
+    public function test_completed_and_overdue_in_progress_rosters_are_free(): void
     {
         $busy = $this->rosterFor($this->freeDriver, ['status' => 'completed']);
         $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
         $busy->update(['status' => 'in_progress', 'duty_date' => '2026-09-05']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
     }
 
     public function test_missing_or_ambiguous_roster_is_rejected(): void

@@ -162,15 +162,14 @@ class TripRosterAssignment
             ->where(function ($query) use ($start, $end) {
                 $query->where(fn ($query) => $query->whereDate('duty_date', '>=', $start->copy()->subDay()->toDateString())
                     ->whereDate('duty_date', '<=', $end->toDateString()))
-                    ->orWhereNull('duty_date')
-                    ->orWhere(fn ($query) => $query->where('status', 'in_progress')->whereDate('duty_date', '<=', $end));
+                    ->orWhereNull('duty_date');
             })->with('tripSheetEntries.sheet.trip')->orderBy('duty_date')->get();
         $details = [];
         $seen = [];
         foreach ($matches as $other) {
             if ($other->duty_date && $other->shift_start_time && $other->shift_end_time) {
                 [$otherStart, $otherEnd] = app(TripAssignmentContext::class)->window($other);
-                if (! ($otherStart->lt($end) && ($otherEnd->gt($start) || $other->status === 'in_progress'))) continue;
+                if (! ($otherStart->lt($end) && $otherEnd->gt($start))) continue;
             }
             if ($other->tripSheetEntries->isEmpty()) $details[] = $this->conflictDetail(null, $other, 'roster', $field);
             foreach ($other->tripSheetEntries as $entry) {
@@ -178,15 +177,11 @@ class TripRosterAssignment
                 $seen[$entry->id] = true;
             }
         }
-        $running = TripSheetEntry::where($field, $id)
-            ->when($context->id, fn ($query) => $query->whereDoesntHave('rosters', fn ($query) => $query->where('rosters.id', $context->id)))
-            ->whereNotIn('status', ['cancelled', 'verification_completed'])
-            ->where(fn ($query) => $query->where('status', 'initial_verification_completed')->orWhereNotNull('actual_start_time'))
-            ->whereNull('actual_reach_time')
-            ->where(fn ($query) => $query->where('is_final_verified', false)->orWhereNull('is_final_verified'))
-            ->with('sheet.trip')->get();
+        $running = app(TripAssignmentContext::class)->runningEntries($context, $field, [$id]);
         foreach ($running as $entry) {
-            if (! isset($seen[$entry->id])) $details[] = $this->conflictDetail($entry, null, 'running_trip', $field);
+            if (! isset($seen[$entry->id]) && (! $context->id || ! $entry->rosters()->whereKey($context->id)->exists())) {
+                $details[] = $this->conflictDetail($entry, null, 'running_trip', $field);
+            }
         }
         $label = $field === 'driver_profile_id' ? 'Driver' : 'The vehicle';
         $first = $details[0] ?? null;

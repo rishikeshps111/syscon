@@ -37,7 +37,8 @@ class DeliverAppNotification implements ShouldQueue
             try {
                 $response = $firebase->send($device->token, $notification->title, $notification->body,
                     ($notification->payload ?? []) + ['type' => $notification->type,
-                        'notification_id' => $notification->id, 'priority' => $notification->priority], $appType);
+                        'notification_id' => $notification->id, 'priority' => $notification->priority], $appType,
+                    ['user_id' => $user->id, 'user_name' => $user->name, 'user_code' => $user->code]);
                 if ($response->successful()) {
                     $sent++;
                 } else {

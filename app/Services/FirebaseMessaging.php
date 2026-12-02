@@ -5,7 +5,9 @@ namespace App\Services;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 
 class FirebaseMessaging
 {
@@ -14,30 +16,64 @@ class FirebaseMessaging
         string $title,
         string $body,
         array $data = [],
-        string $appType = 'operations'
+        string $appType = 'operations',
+        array $recipient = []
     ): Response
     {
-        $appConfig = config("services.firebase.apps.{$appType}", []);
-        $credentials = $this->credentials($appType, $appConfig['credentials'] ?? null);
-        $projectId = ($appConfig['project_id'] ?? null)
-            ?: config('services.firebase.project_id')
-            ?: ($credentials['project_id'] ?? null);
+        $context = [
+            'app_type' => $appType,
+            'token_fingerprint' => substr(hash('sha256', $deviceToken), 0, 12),
+            'notification_type' => $data['type'] ?? null,
+            'roster_id' => $data['roster_id'] ?? null,
+            'user_id' => $recipient['user_id'] ?? null,
+            'user_name' => $recipient['user_name'] ?? null,
+            'user_code' => $recipient['user_code'] ?? null,
+        ];
+        Log::info('Firebase notification send started.', $context);
 
-        if (! $projectId) {
-            throw new RuntimeException("Firebase project ID is not configured for the {$appType} app.");
+        try {
+            $appConfig = config("services.firebase.apps.{$appType}", []);
+            $credentials = $this->credentials($appType, $appConfig['credentials'] ?? null);
+            $projectId = ($appConfig['project_id'] ?? null)
+                ?: config('services.firebase.project_id')
+                ?: ($credentials['project_id'] ?? null);
+
+            if (! $projectId) {
+                throw new RuntimeException("Firebase project ID is not configured for the {$appType} app.");
+            }
+
+            $response = Http::withToken($this->accessToken($credentials, $appType, $projectId))
+                ->acceptJson()
+                ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
+                    'message' => [
+                        'token' => $deviceToken,
+                        'notification' => ['title' => $title, 'body' => $body],
+                        'data' => collect($data)->map(fn($value) => (string) $value)->all(),
+                        'android' => ['priority' => 'high'],
+                        'apns' => ['payload' => ['aps' => ['sound' => 'default']]],
+                    ],
+                ]);
+
+            if ($response->successful()) {
+                Log::info('Firebase notification accepted.', $context + ['http_status' => $response->status(),
+                    'message_id' => $response->json('name')]);
+            } else {
+                Log::warning('Firebase notification rejected.', $context + ['http_status' => $response->status(),
+                    'firebase_status' => $response->json('error.status')]);
+            }
+
+            return $response;
+        } catch (Throwable $exception) {
+            $reason = match (true) {
+                str_contains($exception->getMessage(), 'must point to a readable service-account JSON file') => 'credentials_unreadable',
+                str_contains($exception->getMessage(), 'service-account file is invalid') => 'credentials_invalid',
+                str_contains($exception->getMessage(), 'project ID is not configured') => 'project_id_missing',
+                str_contains($exception->getMessage(), 'Could not sign the Firebase service-account JWT') => 'jwt_signing_failed',
+                default => 'unexpected_error',
+            };
+            Log::error('Firebase notification send failed.', $context + ['exception' => $exception::class, 'reason' => $reason]);
+            throw $exception;
         }
-
-        return Http::withToken($this->accessToken($credentials, $appType, $projectId))
-            ->acceptJson()
-            ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
-                'message' => [
-                    'token' => $deviceToken,
-                    'notification' => ['title' => $title, 'body' => $body],
-                    'data' => collect($data)->map(fn($value) => (string) $value)->all(),
-                    'android' => ['priority' => 'high'],
-                    'apns' => ['payload' => ['aps' => ['sound' => 'default']]],
-                ],
-            ]);
     }
 
     private function accessToken(array $credentials, string $appType, string $projectId): string
@@ -74,6 +110,11 @@ class FirebaseMessaging
     private function credentials(string $appType, ?string $configuredPath): array
     {
         $path = $configuredPath ?: config('services.firebase.credentials');
+
+        if ($path && ! str_starts_with($path, '/') && ! str_starts_with($path, '\\')
+            && ! preg_match('/^[A-Za-z]:[\\\\\/]/', $path)) {
+            $path = base_path($path);
+        }
 
         if (! $path || ! is_file($path)) {
             throw new RuntimeException(

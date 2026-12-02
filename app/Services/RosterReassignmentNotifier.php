@@ -173,7 +173,7 @@ class RosterReassignmentNotifier
                     'depot_id' => $roster->depot_id,
                     'driver_profile_id' => $roster->driver_profile_id,
                     'vehicle_id' => $roster->vehicle_id,
-                ], $appType);
+                ], $appType, ['user_id' => $user->id, 'user_name' => $user->name, 'user_code' => $user->code]);
 
                 if ($response->successful()) {
                     $sent++;

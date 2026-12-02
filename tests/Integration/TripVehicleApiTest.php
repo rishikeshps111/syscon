@@ -140,12 +140,12 @@ class TripVehicleApiTest extends TripAssignmentTestCase
         $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(1, 'data');
     }
 
-    public function test_completed_rosters_release_vehicle_but_overdue_rosters_and_running_trips_block(): void
+    public function test_completed_and_overdue_rosters_release_vehicle_but_running_trip_blocks(): void
     {
         $busy = $this->rosterFor($this->freeDriver, ['vehicle_id' => $this->freeVehicle->id, 'status' => 'completed']);
         $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(1, 'data');
         $busy->update(['status' => 'in_progress', 'duty_date' => '2026-09-05']);
-        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(1, 'data');
         $busy->delete();
         $running = $this->entry->replicate();
         $running->fill(['vehicle_id' => $this->freeVehicle->id, 'actual_start_time' => '07:00'])->save();

@@ -37,7 +37,7 @@ class TripCancellationNotifier
                             'trip_sheet_entry_id' => $entry->id,
                             'depot_id' => $depotId,
                             'status' => 'cancelled',
-                        ], $appType);
+                        ], $appType, ['user_id' => $user->id, 'user_name' => $user->name, 'user_code' => $user->code]);
                         if ($response->successful()) {
                             $sent++;
                         } else {
