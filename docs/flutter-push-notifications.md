@@ -5,7 +5,7 @@ The Flutter applications are maintained outside this Laravel repository. This do
 ## Registration and inbox
 
 - Log in with `/api/v1/login` and include `fcm_token` and `platform` (`android` or `ios`), or register/refresh the token with `PUT /api/v1/device-token` using the bearer token.
-- On token refresh, register the new token. Log out with the current `fcm_token` so the server removes that device registration.
+- On token refresh, register the new token. API logout removes device registrations linked to that API session, even without `fcm_token`. Send the current `fcm_token` on logout as well to remove registrations created before session linking was introduced. Logging out of one app leaves the other app's registration intact.
 - Load persistent messages with `GET /api/v1/notifications/messages?per_page=20&page=1`. Records include `id`, `type`, `title`, `body`, `priority`, `payload`, `status`, `created_at`, and `read_at`.
 - Mark one message read with `PATCH /api/v1/notifications/messages/{id}/read`. The existing `GET /api/v1/notifications` remains the today-trip feed.
 

@@ -100,17 +100,18 @@ class AuthController extends Controller
 
         $user->setAttribute('api_user_type', $type);
 
-        $token = $user->createToken(
+        $accessToken = $user->createToken(
             $data['device_name'] ?? ucfirst($type) . ' App',
             ['type:' . $type]
-        )->plainTextToken;
+        );
 
         if (! empty($data['fcm_token'])) {
             $this->storeDeviceToken(
                 $user,
                 $data['fcm_token'],
                 $data['platform'] ?? null,
-                $this->appTypeForUserType($type)
+                $this->appTypeForUserType($type),
+                $accessToken->accessToken->getKey()
             );
         }
 
@@ -119,7 +120,7 @@ class AuthController extends Controller
             'message' => 'Login successful.',
             'data' => [
                 'token_type' => 'Bearer',
-                'access_token' => $token,
+                'access_token' => $accessToken->plainTextToken,
                 'user' => new UserResource($user),
             ],
         ]);
@@ -141,13 +142,23 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
+        $accessToken = $request->user()->currentAccessToken();
+        $appType = $this->appTypeForRequest($request);
+        if ($accessToken) {
+            $request->user()->deviceTokens()
+                ->where('app_type', $appType)
+                ->where('personal_access_token_id', $accessToken->getKey())
+                ->delete();
+        }
+
         if ($request->filled('fcm_token')) {
             $request->user()->deviceTokens()
+                ->where('app_type', $appType)
                 ->where('token_hash', hash('sha256', (string) $request->input('fcm_token')))
                 ->delete();
         }
 
-        $request->user()->currentAccessToken()?->delete();
+        $accessToken?->delete();
 
         return response()->json([
             'success' => true,
@@ -166,13 +177,14 @@ class AuthController extends Controller
             $request->user(),
             $data['fcm_token'],
             $data['platform'] ?? null,
-            $this->appTypeForRequest($request)
+            $this->appTypeForRequest($request),
+            $request->user()->currentAccessToken()?->getKey()
         );
 
         return response()->json(['success' => true, 'message' => 'Device token saved successfully.']);
     }
 
-    private function storeDeviceToken(User $user, string $token, ?string $platform, string $appType): void
+    private function storeDeviceToken(User $user, string $token, ?string $platform, string $appType, ?int $accessTokenId): void
     {
         UserDeviceToken::updateOrCreate(
             ['token_hash' => hash('sha256', $token)],
@@ -182,14 +194,19 @@ class AuthController extends Controller
                 'platform' => $platform,
                 'app_type' => $appType,
                 'last_used_at' => now(),
+                'personal_access_token_id' => $accessTokenId,
             ]
         );
     }
 
     private function appTypeForRequest(Request $request): string
     {
-        if ($request->user()->currentAccessToken()?->can('type:driver')) {
+        $accessToken = $request->user()->currentAccessToken();
+        if ($accessToken?->can('type:driver')) {
             return 'driver';
+        }
+        foreach (['type:supervisor', 'type:controller', 'type:staff'] as $ability) {
+            if ($accessToken?->can($ability)) return 'operations';
         }
 
         return $request->user()->hasRole('Driver') ? 'driver' : 'operations';
