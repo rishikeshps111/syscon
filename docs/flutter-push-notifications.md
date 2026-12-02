@@ -20,7 +20,7 @@ All data values in Firebase messages are strings. The common fields are `type`, 
 | `trip_vehicle_change` | Same trip data, `old_vehicle_id` | Driver trip detail |
 | `roster_reassignment` | `roster_id`, `roster_code`, `duty_date`, `depot_id` | Operations roster detail |
 | `salary_revision` | `salary_revision_id`, `effective_month` (`YYYY-MM-DD`) | Authenticated salary screen; the push does not contain amounts |
-| `salary_template_change` | `salary_template_id`, `app_type` | Personal monthly earnings increase for active users with registered tokens. The title is `Salary Update`, and the message includes the increase in rupees. A user registered in both apps receives one push in each app. |
+| `salary_template_change` | `salary_template_id`, `app_type` | Every active user with a registered token receives a template update. The title is `SalaryUpdate`; the message shows the sum of positive earning component increases in rupees, or a general update message when there is no increase. A user registered in both apps receives one push in each app. |
 | `custom_message` | `batch_id` | Notification detail |
 
 Use Firebase Messaging handlers for foreground messages, background messages, initial launch from a terminated state, and notification taps. Refresh the inbox after opening the app or receiving a push. Show the priority label from the inbox record. The app should use `notification_id` to avoid displaying the same push twice when both foreground and system notification handlers run.

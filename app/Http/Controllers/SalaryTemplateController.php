@@ -80,20 +80,19 @@ class SalaryTemplateController extends Controller implements HasMiddleware
 
     public function update(UpdateSalaryTemplateRequest $request, SalaryTemplate $salaryTemplate, SalaryTemplateChangeNotifier $notifier)
     {
-        $increases = DB::transaction(function () use ($request, $salaryTemplate, $notifier) {
+        $change = DB::transaction(function () use ($request, $salaryTemplate, $notifier) {
             $template = SalaryTemplate::whereKey($salaryTemplate->id)->lockForUpdate()->firstOrFail();
             $changed = $notifier->hasChanged($template, $request->integer('role_id'),
                 $request->integer('designation_id') ?: null, $request->validated('components'));
-            $increases = $changed ? $notifier->increases($template, $request->integer('role_id'),
-                $request->integer('designation_id') ?: null, $request->validated('components')) : collect();
+            $increase = $changed ? $notifier->earningIncrease($template, $request->validated('components')) : 0.0;
             $template->update([
                 'role_id' => $request->integer('role_id'),
                 'designation_id' => $request->integer('designation_id') ?: null,
             ]);
             $this->syncItems($template, $request->validated('components'));
-            return $increases;
+            return ['changed' => $changed, 'increase' => $increase];
         });
-        if ($increases->isNotEmpty()) $notifier->send($increases, $salaryTemplate);
+        if ($change['changed']) $notifier->send($salaryTemplate, $change['increase']);
 
         return redirect()->route('salary-templates.index')->with('success', 'Salary template updated successfully.');
     }

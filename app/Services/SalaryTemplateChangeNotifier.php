@@ -7,11 +7,8 @@ use App\Models\AppNotification;
 use App\Models\SalaryComponent;
 use App\Models\SalaryTemplate;
 use App\Models\User;
-use App\Support\SalaryComponents;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Spatie\Permission\Models\Role;
 use Throwable;
 
 class SalaryTemplateChangeNotifier
@@ -31,55 +28,34 @@ class SalaryTemplateChangeNotifier
         return $old !== $new;
     }
 
-    public function increases(SalaryTemplate $template, int $newRoleId, ?int $newDesignationId, array $newAmounts): Collection
+    public function earningIncrease(SalaryTemplate $template, array $newAmounts): float
     {
-        $template->loadMissing('role', 'items');
-        $oldRole = $template->role?->name;
-        $newRole = Role::find($newRoleId)?->name;
+        $template->loadMissing('items');
         $oldAmounts = $template->items->mapWithKeys(fn ($item) => [(int) $item->salary_component_id => (float) $item->amount])->all();
         $newAmounts = collect($newAmounts)->mapWithKeys(fn ($amount, $id) => [(int) $id => (float) $amount])->all();
         $earningIds = SalaryComponent::whereIn('id', array_unique(array_merge(array_keys($oldAmounts), array_keys($newAmounts))))
             ->where('type', 'earning')->pluck('id')->all();
-        if (! $earningIds) return collect();
-        $profiles = ['Driver' => 'driverProfile', 'Staff' => 'staffProfile', 'Controller' => 'controllerProfile',
-            'Supervisor' => 'supervisorProfile', 'Housekeeping' => 'housekeepingProfile'];
-        $relations = array_values(array_unique(array_filter([$profiles[$oldRole] ?? null, $profiles[$newRole] ?? null])));
 
-        return User::query()->where('is_active', true)
-            ->role(array_values(array_unique(array_filter([$oldRole, $newRole]))))
-            ->whereHas('deviceTokens', fn ($query) => $query->whereIn('app_type', ['driver', 'operations']))
-            ->with(array_merge($relations, ['deviceTokens' => fn ($query) => $query->whereIn('app_type', ['driver', 'operations'])]))
-            ->get()->map(function (User $user) use ($oldRole, $newRole, $profiles, $template, $newDesignationId,
-                $oldAmounts, $newAmounts, $earningIds) {
-                $oldProfile = $profiles[$oldRole] ?? null;
-                $newProfile = $profiles[$newRole] ?? null;
-                $oldApplies = $oldProfile && $user->hasRole($oldRole)
-                    && (int) $user->{$oldProfile}?->designation_id === (int) $template->designation_id;
-                $newApplies = $newProfile && $user->hasRole($newRole)
-                    && (int) $user->{$newProfile}?->designation_id === (int) $newDesignationId;
-                if (! $oldApplies && ! $newApplies) return null;
-                $overrides = SalaryComponents::valuesForPeriod($user, today()->startOfMonth()->toDateString());
-                $before = $after = 0.0;
-                foreach ($earningIds as $id) {
-                    $before += (float) $overrides->get($id, $oldApplies ? ($oldAmounts[$id] ?? 0) : 0);
-                    $after += (float) $overrides->get($id, $newApplies ? ($newAmounts[$id] ?? 0) : 0);
-                }
-                $increase = round($after - $before, 2);
-                return $increase > 0 ? ['user' => $user, 'increase' => $increase] : null;
-            })->filter()->values();
+        return round(array_reduce($earningIds, fn ($total, $id) =>
+            $total + max(0, ($newAmounts[$id] ?? 0) - ($oldAmounts[$id] ?? 0)), 0.0), 2);
     }
 
-    public function send(Collection $increases, SalaryTemplate $template): void
+    public function send(SalaryTemplate $template, float $increase): void
     {
+        $recipients = User::query()->where('is_active', true)
+            ->whereHas('deviceTokens', fn ($query) => $query->whereIn('app_type', ['driver', 'operations']))
+            ->with(['deviceTokens' => fn ($query) => $query->whereIn('app_type', ['driver', 'operations'])])
+            ->get();
         $changeId = (string) Str::uuid();
         Log::info('Salary template notification recipients selected.', [
-            'salary_template_id' => $template->id, 'users' => $increases->count(),
-            'app_deliveries' => $increases->sum(fn ($item) => $item['user']->deviceTokens->unique('app_type')->count()),
+            'salary_template_id' => $template->id, 'users' => $recipients->count(),
+            'app_deliveries' => $recipients->sum(fn ($user) => $user->deviceTokens->unique('app_type')->count()),
         ]);
 
-        foreach ($increases as $item) {
-            $user = $item['user'];
-            $body = 'Your monthly earnings increased by ₹'.number_format($item['increase'], 2, '.', ',').'.';
+        $body = $increase > 0
+            ? 'You have increment of ₹'.number_format($increase, 2, '.', ',')
+            : 'Your salary template was updated.';
+        foreach ($recipients as $user) {
             foreach ($user->deviceTokens->pluck('app_type')->unique() as $appType) {
                 $context = ['salary_template_id' => $template->id, 'user_id' => $user->id,
                     'user_name' => $user->name, 'user_code' => $user->code, 'app_type' => $appType];
@@ -88,7 +64,7 @@ class SalaryTemplateChangeNotifier
                     $notification = AppNotification::create([
                         'user_id' => $user->id,
                         'type' => 'salary_template_change',
-                        'title' => 'Salary Update',
+                        'title' => 'SalaryUpdate',
                         'body' => $body,
                         'priority' => 'high',
                         'payload' => ['salary_template_id' => $template->id, 'app_type' => $appType],

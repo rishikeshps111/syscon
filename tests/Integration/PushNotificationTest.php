@@ -198,7 +198,7 @@ class PushNotificationTest extends TestCase
         Queue::assertPushed(DeliverAppNotification::class, 1);
     }
 
-    public function test_template_increase_sends_personal_amount_to_affected_user_in_both_apps(): void
+    public function test_template_increase_sends_same_amount_to_all_active_token_users_in_both_apps(): void
     {
         $matching = User::factory()->create(['is_active' => true]);
         $matching->assignRole('Staff');
@@ -213,25 +213,23 @@ class PushNotificationTest extends TestCase
             \App\Models\UserDeviceToken::create(['user_id' => $user->id, 'app_type' => $app, 'token' => $token]);
         }
         $firebase = $this->mock(\App\Services\FirebaseMessaging::class);
-        $firebase->shouldReceive('send')->twice()->withArgs(fn ($token, $title, $body, $data, $appType) =>
-            in_array($token, ['staff-driver-token', 'staff-operations-token'], true)
-            && $title === 'Salary Update' && $body === 'Your monthly earnings increased by ₹1,000.00.'
+        $firebase->shouldReceive('send')->times(4)->withArgs(fn ($token, $title, $body, $data, $appType) =>
+            in_array($token, ['staff-driver-token', 'staff-operations-token', 'overridden-token', 'unrelated-token'], true)
+            && $title === 'SalaryUpdate' && $body === 'You have increment of ₹1,000.00'
             && $data['type'] === 'salary_template_change'
-            && ($token === 'staff-driver-token' ? $appType === 'driver' : $appType === 'operations'))
+            && (in_array($token, ['staff-driver-token', 'unrelated-token'], true) ? $appType === 'driver' : $appType === 'operations'))
             ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
 
         $template = SalaryTemplate::with('items')->findOrFail(1);
         $notifier = app(SalaryTemplateChangeNotifier::class);
-        $notifier->send($notifier->increases($template, $template->role_id, 1, [1 => 11000]), $template);
+        $notifier->send($template, $notifier->earningIncrease($template, [1 => 11000]));
 
-        $this->assertDatabaseCount('app_notifications', 2);
-        $this->assertSame([$matching->id, $matching->id], AppNotification::pluck('user_id')->all());
-        $this->assertEqualsCanonicalizing(['driver', 'operations'],
+        $this->assertDatabaseCount('app_notifications', 4);
+        $this->assertEqualsCanonicalizing([$matching->id, $matching->id, $this->staff->id, $driver->id], AppNotification::pluck('user_id')->all());
+        $this->assertEqualsCanonicalizing(['driver', 'operations', 'driver', 'operations'],
             AppNotification::all()->pluck('payload')->map(fn ($payload) => $payload['app_type'])->all());
         $this->assertFalse(AppNotification::where('user_id', $inactive->id)->exists());
         $this->assertFalse(AppNotification::where('user_id', $withoutToken->id)->exists());
-        $this->assertFalse(AppNotification::where('user_id', $driver->id)->exists());
-        $this->assertFalse(AppNotification::where('user_id', $this->staff->id)->exists());
         Queue::assertNothingPushed();
     }
 
@@ -246,7 +244,7 @@ class PushNotificationTest extends TestCase
 
         $template = SalaryTemplate::with('items')->findOrFail(1);
         $notifier = app(SalaryTemplateChangeNotifier::class);
-        $notifier->send($notifier->increases($template, $template->role_id, 1, [1 => 11000]), $template);
+        $notifier->send($template, $notifier->earningIncrease($template, [1 => 11000]));
 
         $this->assertSame('failed', AppNotification::sole()->status);
         $this->assertSame(1, AppNotification::sole()->attempts);
@@ -284,8 +282,8 @@ class PushNotificationTest extends TestCase
         $this->assertSame(11000.0, (float) DB::table('salary_template_items')->where('salary_template_id', 1)->value('amount'));
         $this->assertSame('sent', AppNotification::sole()->status);
         $this->assertSame($matching->id, AppNotification::sole()->user_id);
-        $this->assertSame('Salary Update', AppNotification::sole()->title);
-        $this->assertSame('Your monthly earnings increased by ₹1,000.00.', AppNotification::sole()->body);
+        $this->assertSame('SalaryUpdate', AppNotification::sole()->title);
+        $this->assertSame('You have increment of ₹1,000.00', AppNotification::sole()->body);
         Queue::assertNothingPushed();
         Log::shouldHaveReceived('info')->with('Salary template notification finished.',
             \Mockery::on(fn ($context) => $context['user_id'] === $matching->id
@@ -303,7 +301,7 @@ class PushNotificationTest extends TestCase
         $this->assertTrue($notifier->hasChanged($template, $template->role_id, 2, [1 => 10000]));
     }
 
-    public function test_template_decrease_and_deduction_change_do_not_create_personal_increase(): void
+    public function test_template_decrease_and_deduction_change_use_general_message(): void
     {
         $matching = User::factory()->create(['is_active' => true]);
         $matching->assignRole('Staff');
@@ -314,25 +312,19 @@ class PushNotificationTest extends TestCase
         $template = SalaryTemplate::with('items')->findOrFail(1);
         $notifier = app(SalaryTemplateChangeNotifier::class);
 
-        $this->assertCount(0, $notifier->increases($template, $template->role_id, 1, [1 => 9000, 2 => 100]));
-        $this->assertCount(0, $notifier->increases($template, $template->role_id, 1, [1 => 10000, 2 => 200]));
-        $this->assertCount(1, $notifier->increases($template, $template->role_id, 1, [1 => 11000, 2 => 200]));
+        $this->assertSame(0.0, $notifier->earningIncrease($template, [1 => 9000, 2 => 100]));
+        $this->assertSame(0.0, $notifier->earningIncrease($template, [1 => 10000, 2 => 200]));
+        $this->assertSame(1000.0, $notifier->earningIncrease($template, [1 => 11000, 2 => 200]));
+        $this->mock(\App\Services\FirebaseMessaging::class)->shouldReceive('send')->once()
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
+        $notifier->send($template, $notifier->earningIncrease($template, [1 => 10000, 2 => 200]));
+        $this->assertSame('Your salary template was updated.', AppNotification::sole()->body);
     }
 
-    public function test_published_salary_revision_prevents_false_template_increase(): void
+    public function test_template_increase_uses_template_amount_even_with_individual_revision(): void
     {
-        $matching = User::factory()->create(['is_active' => true]);
-        $matching->assignRole('Staff');
-        DB::table('staff_profiles')->insert(['user_id' => $matching->id, 'depot_id' => 1, 'designation_id' => 1]);
-        \App\Models\UserDeviceToken::create(['user_id' => $matching->id, 'app_type' => 'operations', 'token' => 'staff-token']);
-        $revisionId = DB::table('salary_revisions')->insertGetId(['type' => 'individual',
-            'effective_month' => today()->startOfMonth()->toDateString(), 'status' => 'published',
-            'created_by' => $this->actor->id, 'published_by' => $this->actor->id, 'published_at' => now()]);
-        DB::table('salary_revision_items')->insert(['salary_revision_id' => $revisionId,
-            'user_id' => $matching->id, 'salary_component_id' => 1, 'old_amount' => 10000, 'new_amount' => 12000]);
         $template = SalaryTemplate::with('items')->findOrFail(1);
-
-        $this->assertCount(0, app(SalaryTemplateChangeNotifier::class)->increases(
-            $template, $template->role_id, 1, [1 => 11000]));
+        $this->assertSame(1000.0, app(SalaryTemplateChangeNotifier::class)->earningIncrease(
+            $template, [1 => 11000]));
     }
 }
