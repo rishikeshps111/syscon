@@ -29,7 +29,10 @@ class DeliverAppNotification implements ShouldQueue
             $notification->update(['status' => 'failed', 'error' => 'Recipient is inactive.']);
             return;
         }
-        $appType = $user->hasRole('Driver') ? 'driver' : 'operations';
+        $appType = $notification->type === 'salary_template_change'
+            && in_array(data_get($notification->payload, 'app_type'), ['driver', 'operations'], true)
+            ? $notification->payload['app_type']
+            : ($user->hasRole('Driver') ? 'driver' : 'operations');
         $tokens = $user->deviceTokens()->where('app_type', $appType)->get();
         $sent = 0;
         $errors = [];

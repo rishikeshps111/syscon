@@ -7,6 +7,7 @@ use App\Http\Requests\UpdateSalaryTemplateRequest;
 use App\Models\Designation;
 use App\Models\SalaryComponent;
 use App\Models\SalaryTemplate;
+use App\Services\SalaryTemplateChangeNotifier;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
@@ -77,15 +78,22 @@ class SalaryTemplateController extends Controller implements HasMiddleware
         return view('salary-template.form', $this->formData() + ['record' => $salaryTemplate]);
     }
 
-    public function update(UpdateSalaryTemplateRequest $request, SalaryTemplate $salaryTemplate)
+    public function update(UpdateSalaryTemplateRequest $request, SalaryTemplate $salaryTemplate, SalaryTemplateChangeNotifier $notifier)
     {
-        DB::transaction(function () use ($request, $salaryTemplate) {
-            $salaryTemplate->update([
+        $increases = DB::transaction(function () use ($request, $salaryTemplate, $notifier) {
+            $template = SalaryTemplate::whereKey($salaryTemplate->id)->lockForUpdate()->firstOrFail();
+            $changed = $notifier->hasChanged($template, $request->integer('role_id'),
+                $request->integer('designation_id') ?: null, $request->validated('components'));
+            $increases = $changed ? $notifier->increases($template, $request->integer('role_id'),
+                $request->integer('designation_id') ?: null, $request->validated('components')) : collect();
+            $template->update([
                 'role_id' => $request->integer('role_id'),
                 'designation_id' => $request->integer('designation_id') ?: null,
             ]);
-            $this->syncItems($salaryTemplate, $request->validated('components'));
+            $this->syncItems($template, $request->validated('components'));
+            return $increases;
         });
+        if ($increases->isNotEmpty()) $notifier->send($increases, $salaryTemplate);
 
         return redirect()->route('salary-templates.index')->with('success', 'Salary template updated successfully.');
     }

@@ -6,10 +6,13 @@ use App\Http\Middleware\TrackStaffUserLog;
 use App\Jobs\DeliverAppNotification;
 use App\Models\AppNotification;
 use App\Models\SalaryRevision;
+use App\Models\SalaryTemplate;
 use App\Models\User;
+use App\Services\SalaryTemplateChangeNotifier;
 use App\Support\SalaryComponents;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
@@ -193,5 +196,143 @@ class PushNotificationTest extends TestCase
         $this->assertDatabaseCount('app_notifications', 1);
         $this->assertSame('pending', $message->fresh()->status);
         Queue::assertPushed(DeliverAppNotification::class, 1);
+    }
+
+    public function test_template_increase_sends_personal_amount_to_affected_user_in_both_apps(): void
+    {
+        $matching = User::factory()->create(['is_active' => true]);
+        $matching->assignRole('Staff');
+        DB::table('staff_profiles')->insert(['user_id' => $matching->id, 'depot_id' => 1, 'designation_id' => 1]);
+        $driver = User::factory()->create(['is_active' => true]);
+        $driver->assignRole('Driver');
+        $inactive = User::factory()->create(['is_active' => false]);
+        $withoutToken = User::factory()->create(['is_active' => true]);
+        foreach ([[$matching, 'staff-driver-token', 'driver'], [$matching, 'staff-operations-token', 'operations'],
+            [$this->staff, 'overridden-token', 'operations'], [$driver, 'unrelated-token', 'driver'],
+            [$inactive, 'inactive-token', 'operations']] as [$user, $token, $app]) {
+            \App\Models\UserDeviceToken::create(['user_id' => $user->id, 'app_type' => $app, 'token' => $token]);
+        }
+        $firebase = $this->mock(\App\Services\FirebaseMessaging::class);
+        $firebase->shouldReceive('send')->twice()->withArgs(fn ($token, $title, $body, $data, $appType) =>
+            in_array($token, ['staff-driver-token', 'staff-operations-token'], true)
+            && $title === 'Salary Update' && $body === 'Your monthly earnings increased by ₹1,000.00.'
+            && $data['type'] === 'salary_template_change'
+            && ($token === 'staff-driver-token' ? $appType === 'driver' : $appType === 'operations'))
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
+
+        $template = SalaryTemplate::with('items')->findOrFail(1);
+        $notifier = app(SalaryTemplateChangeNotifier::class);
+        $notifier->send($notifier->increases($template, $template->role_id, 1, [1 => 11000]), $template);
+
+        $this->assertDatabaseCount('app_notifications', 2);
+        $this->assertSame([$matching->id, $matching->id], AppNotification::pluck('user_id')->all());
+        $this->assertEqualsCanonicalizing(['driver', 'operations'],
+            AppNotification::all()->pluck('payload')->map(fn ($payload) => $payload['app_type'])->all());
+        $this->assertFalse(AppNotification::where('user_id', $inactive->id)->exists());
+        $this->assertFalse(AppNotification::where('user_id', $withoutToken->id)->exists());
+        $this->assertFalse(AppNotification::where('user_id', $driver->id)->exists());
+        $this->assertFalse(AppNotification::where('user_id', $this->staff->id)->exists());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_template_change_records_failed_delivery_without_undoing_notification(): void
+    {
+        $matching = User::factory()->create(['is_active' => true]);
+        $matching->assignRole('Staff');
+        DB::table('staff_profiles')->insert(['user_id' => $matching->id, 'depot_id' => 1, 'designation_id' => 1]);
+        \App\Models\UserDeviceToken::create(['user_id' => $matching->id, 'app_type' => 'operations', 'token' => 'staff-token']);
+        $this->mock(\App\Services\FirebaseMessaging::class)->shouldReceive('send')->once()
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(503, [], '{}')));
+
+        $template = SalaryTemplate::with('items')->findOrFail(1);
+        $notifier = app(SalaryTemplateChangeNotifier::class);
+        $notifier->send($notifier->increases($template, $template->role_id, 1, [1 => 11000]), $template);
+
+        $this->assertSame('failed', AppNotification::sole()->status);
+        $this->assertSame(1, AppNotification::sole()->attempts);
+    }
+
+    public function test_updating_salary_template_saves_amount_and_sends_push_after_commit(): void
+    {
+        Schema::table('designations', fn (Blueprint $table) => $table->string('role_type')->nullable());
+        DB::table('designations')->where('id', 1)->update(['role_type' => 'Staff']);
+        Schema::create('salary_component_assignments', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('salary_component_id');
+            $table->unsignedBigInteger('role_id');
+            $table->unsignedBigInteger('designation_id');
+            $table->timestamps();
+        });
+        DB::table('salary_component_assignments')->insert(['salary_component_id' => 1,
+            'role_id' => Role::findByName('Staff')->id, 'designation_id' => 1]);
+        $this->actor->givePermissionTo(Permission::create(['name' => 'salary-templates.edit',
+            'guard_name' => 'web', 'group_name' => 'Salary Templates']));
+        $matching = User::factory()->create(['is_active' => true]);
+        $matching->assignRole('Staff');
+        DB::table('staff_profiles')->insert(['user_id' => $matching->id, 'depot_id' => 1, 'designation_id' => 1]);
+        \App\Models\UserDeviceToken::create(['user_id' => $matching->id, 'app_type' => 'operations', 'token' => 'staff-token']);
+        $firebase = $this->mock(\App\Services\FirebaseMessaging::class);
+        $firebase->shouldReceive('send')->once()->andReturn(new \Illuminate\Http\Client\Response(
+            new \GuzzleHttp\Psr7\Response(200, [], '{"name":"sent"}')));
+        Log::spy();
+
+        $this->putJson('/salary-templates/1', ['role_id' => Role::findByName('Staff')->id,
+            'designation_id' => 1, 'components' => [1 => 11000]])->assertRedirect();
+        $this->putJson('/salary-templates/1', ['role_id' => Role::findByName('Staff')->id,
+            'designation_id' => 1, 'components' => [1 => 11000]])->assertRedirect();
+
+        $this->assertSame(11000.0, (float) DB::table('salary_template_items')->where('salary_template_id', 1)->value('amount'));
+        $this->assertSame('sent', AppNotification::sole()->status);
+        $this->assertSame($matching->id, AppNotification::sole()->user_id);
+        $this->assertSame('Salary Update', AppNotification::sole()->title);
+        $this->assertSame('Your monthly earnings increased by ₹1,000.00.', AppNotification::sole()->body);
+        Queue::assertNothingPushed();
+        Log::shouldHaveReceived('info')->with('Salary template notification finished.',
+            \Mockery::on(fn ($context) => $context['user_id'] === $matching->id
+                && $context['user_name'] === $matching->name && $context['user_code'] === $matching->code
+                && $context['app_type'] === 'operations' && $context['status'] === 'sent'))->once();
+    }
+
+    public function test_template_change_detection_ignores_identical_values_but_detects_amounts_and_designation(): void
+    {
+        $template = SalaryTemplate::with('items')->findOrFail(1);
+        $notifier = app(SalaryTemplateChangeNotifier::class);
+
+        $this->assertFalse($notifier->hasChanged($template, $template->role_id, 1, [1 => '10000.00']));
+        $this->assertTrue($notifier->hasChanged($template, $template->role_id, 1, [1 => 11000]));
+        $this->assertTrue($notifier->hasChanged($template, $template->role_id, 2, [1 => 10000]));
+    }
+
+    public function test_template_decrease_and_deduction_change_do_not_create_personal_increase(): void
+    {
+        $matching = User::factory()->create(['is_active' => true]);
+        $matching->assignRole('Staff');
+        DB::table('staff_profiles')->insert(['user_id' => $matching->id, 'depot_id' => 1, 'designation_id' => 1]);
+        \App\Models\UserDeviceToken::create(['user_id' => $matching->id, 'app_type' => 'operations', 'token' => 'staff-token']);
+        DB::table('salary_components')->insert(['id' => 2, 'component_name' => 'Tax', 'type' => 'deduction']);
+        DB::table('salary_template_items')->insert(['salary_template_id' => 1, 'salary_component_id' => 2, 'amount' => 100]);
+        $template = SalaryTemplate::with('items')->findOrFail(1);
+        $notifier = app(SalaryTemplateChangeNotifier::class);
+
+        $this->assertCount(0, $notifier->increases($template, $template->role_id, 1, [1 => 9000, 2 => 100]));
+        $this->assertCount(0, $notifier->increases($template, $template->role_id, 1, [1 => 10000, 2 => 200]));
+        $this->assertCount(1, $notifier->increases($template, $template->role_id, 1, [1 => 11000, 2 => 200]));
+    }
+
+    public function test_published_salary_revision_prevents_false_template_increase(): void
+    {
+        $matching = User::factory()->create(['is_active' => true]);
+        $matching->assignRole('Staff');
+        DB::table('staff_profiles')->insert(['user_id' => $matching->id, 'depot_id' => 1, 'designation_id' => 1]);
+        \App\Models\UserDeviceToken::create(['user_id' => $matching->id, 'app_type' => 'operations', 'token' => 'staff-token']);
+        $revisionId = DB::table('salary_revisions')->insertGetId(['type' => 'individual',
+            'effective_month' => today()->startOfMonth()->toDateString(), 'status' => 'published',
+            'created_by' => $this->actor->id, 'published_by' => $this->actor->id, 'published_at' => now()]);
+        DB::table('salary_revision_items')->insert(['salary_revision_id' => $revisionId,
+            'user_id' => $matching->id, 'salary_component_id' => 1, 'old_amount' => 10000, 'new_amount' => 12000]);
+        $template = SalaryTemplate::with('items')->findOrFail(1);
+
+        $this->assertCount(0, app(SalaryTemplateChangeNotifier::class)->increases(
+            $template, $template->role_id, 1, [1 => 11000]));
     }
 }
