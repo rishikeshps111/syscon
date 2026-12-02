@@ -4,9 +4,11 @@ namespace App\Support;
 
 use App\Models\SalaryComponent;
 use App\Models\SalaryTemplate;
+use App\Models\SalaryRevisionItem;
 use App\Models\User;
 use App\Models\UserSalaryComponentValue;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class SalaryComponents
 {
@@ -63,8 +65,27 @@ class SalaryComponents
             return collect();
         }
 
+        return self::valuesForPeriod($user, today()->startOfMonth()->toDateString());
+    }
+
+    private static function baseValuesFor(User $user): Collection
+    {
         return UserSalaryComponentValue::where('user_id', $user->id)
             ->pluck('amount', 'salary_component_id');
+    }
+
+    public static function valuesForPeriod(User $user, string $periodStart): Collection
+    {
+        $values = Schema::hasTable('user_salary_component_values') ? self::baseValuesFor($user) : collect();
+        if (! Schema::hasTable('salary_revision_items')) return $values;
+        SalaryRevisionItem::query()->where('user_id', $user->id)
+            ->whereHas('salaryRevision', fn ($query) => $query->where('status', 'published')
+                ->whereDate('effective_month', '<=', $periodStart))
+            ->with('salaryRevision:id,effective_month,published_at')
+            ->get()->sortBy(fn ($item) => $item->salaryRevision->effective_month->format('Y-m-d').' '.$item->salaryRevision->published_at?->format('Y-m-d H:i:s').' '.$item->id)
+            ->each(fn ($item) => $values->put($item->salary_component_id, $item->new_amount));
+
+        return $values;
     }
 
     public static function sync(User $user, array $amounts): array

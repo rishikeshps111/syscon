@@ -68,10 +68,10 @@ class TripRosterAssignment
                 $entryData += ['is_vehicle_verified' => false, 'vehicle_verified_by' => null, 'vehicle_verified_at' => null];
             }
             $entry->update($entryData);
-            DB::afterCommit(function () use ($roster, $entry, $oldDriverId, $oldVehicleId, $driverChanged, $vehicleChanged) {
+            DB::afterCommit(function () use ($roster, $entry, $oldDriverId, $oldVehicleId, $driverChanged, $vehicleChanged, $existing) {
                 try {
                     $notifier = app(RosterReassignmentNotifier::class);
-                    if ($driverChanged) $notifier->sendTripDriverChange($roster, $entry, $oldDriverId);
+                    if ($driverChanged || ! $existing) $notifier->sendTripDriverChange($roster, $entry, $driverChanged ? $oldDriverId : null);
                     if ($vehicleChanged) $notifier->sendTripVehicleChange($roster, $entry, $oldVehicleId);
                 } catch (\Throwable $exception) {
                     report($exception);

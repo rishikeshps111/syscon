@@ -95,12 +95,13 @@ class RosterController extends Controller implements HasMiddleware
         ]));
     }
 
-    public function store(StoreRosterRequest $request)
+    public function store(StoreRosterRequest $request, RosterReassignmentNotifier $notifier)
     {
         $validated = $request->validated();
         $entryIds = $this->selectedTripEntryIds($validated);
 
-        DB::transaction(function () use ($validated, $entryIds) {
+        $createdRosterId = null;
+        DB::transaction(function () use ($validated, $entryIds, &$createdRosterId) {
             $primaryEntryId = $entryIds[0];
             $data = $this->payload($validated, $primaryEntryId);
             $roster = Roster::create($data + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
@@ -108,7 +109,19 @@ class RosterController extends Controller implements HasMiddleware
             $roster->update(['code' => $this->generateRosterCode($roster->id)]);
             $this->syncRosterTripSheetEntries($roster, $entryIds);
             $this->syncTripSheetEntry($roster);
+            $createdRosterId = $roster->id;
         });
+
+        $roster = Roster::with('tripSheetEntries')->find($createdRosterId);
+        if ($roster?->driver_profile_id) {
+            foreach ($roster->tripSheetEntries as $entry) {
+                try {
+                    $notifier->sendTripDriverChange($roster, $entry, null);
+                } catch (\Throwable $exception) {
+                    report($exception);
+                }
+            }
+        }
 
         return redirect()->route('rosters.index')->with('success', 'Roaster saved successfully.');
     }
@@ -146,6 +159,7 @@ class RosterController extends Controller implements HasMiddleware
     {
         $oldDriverProfileId = $roster->driver_profile_id;
         $oldVehicleId = $roster->vehicle_id;
+        $oldEntryIds = $roster->tripSheetEntries()->pluck('trip_sheet_entries.id')->all();
 
         DB::transaction(function () use ($request, $roster) {
             $roster = Roster::query()->lockForUpdate()->findOrFail($roster->id);
@@ -164,6 +178,15 @@ class RosterController extends Controller implements HasMiddleware
 
         if ($driverChanged || $vehicleChanged) {
             $notifier->send($roster, $driverChanged, $vehicleChanged, $oldDriverProfileId);
+        }
+        if ($roster->driver_profile_id) {
+            foreach ($roster->tripSheetEntries()->whereNotIn('trip_sheet_entries.id', $oldEntryIds)->get() as $entry) {
+                try {
+                    $notifier->sendTripDriverChange($roster, $entry, null);
+                } catch (\Throwable $exception) {
+                    report($exception);
+                }
+            }
         }
 
         return redirect()->route('rosters.index')->with('success', 'Roaster updated successfully.');

@@ -226,14 +226,14 @@
                     'hrms-document-types.view', 'leave-types.view', 'shift-settings.view', 'holidays.view',
                     'staff-management.view', 'driver-management.view', 'housekeeping-management.view', 'controller-management.view',
                     'supervisor-management.view', 'attendance-management.view', 'hr-letter-templates.view',
-                    'salary-components.view', 'salary-templates.view', 'salary-processing.view', 'salary-reports.view', 'pf-files.view', 'salary-archives.view', 'salary-files.view', 'salary-slips.view', 'role-permissions.view', 'settings.view'])
+                    'salary-components.view', 'salary-templates.view', 'salary-processing.view', 'salary-revisions.view', 'salary-reports.view', 'pf-files.view', 'salary-archives.view', 'salary-files.view', 'salary-slips.view', 'role-permissions.view', 'settings.view'])
                     <li class="nav-item">
-                        <a class="nav-link {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'employee-incidents.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? '' : 'collapsed' }}"
+                        <a class="nav-link {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'employee-incidents.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-revisions.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? '' : 'collapsed' }}"
                             data-bs-target="#sidebarNav6" data-bs-toggle="collapse" href="#">
                             <i class="fa-solid fa-id-badge"></i><span>HRMS</span><i class="bi bi-chevron-down ms-auto"></i>
                         </a>
                         <ul id="sidebarNav6"
-                            class="nav-content collapse sub-menu {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'employee-incidents.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? 'show' : '' }}"
+                            class="nav-content collapse sub-menu {{ request()->routeIs('branch-locations.*', 'departments.*', 'levels.*', 'designations.*', 'role-permissions.*', 'hrms-document-types.*', 'leave-types.*', 'shift-settings.*', 'leaves.*', 'attendance-management.*', 'attendance-consolidate.*', 'holidays.*', 'staff-management.*', 'controller-management.*', 'supervisor-management.*', 'driver-management.*', 'housekeeping-management.*', 'employee-incidents.*', 'salary-components.*', 'salary-templates.*', 'salary-processing.*', 'salary-revisions.*', 'salary-reports.*', 'pf-files.*', 'salary-archives.*', 'salary-files.*', 'salary-slips.*', 'hr-letter-templates.*', 'hr-letters.*') || $bulkImportIsHrms ? 'show' : '' }}"
                             data-bs-parent="#sidebar-nav">
                             @can('branch-locations.view')
                                 <li>
@@ -419,6 +419,9 @@
                                                         Processing</span>
                                                 </a>
                                             </li>
+                                        @endcan
+                                        @can('salary-revisions.view')
+                                            <li><a href="{{ route('salary-revisions.index') }}" class="{{ request()->routeIs('salary-revisions.*') ? 'sub-active' : '' }}"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Salary Revisions</span></a></li>
                                         @endcan
                                         @can('salary-reports.view')
                                             <li>
@@ -692,6 +695,9 @@
                         </ul>
                     </li>
                 @endcanany
+                @can('notifications.view')
+                    <li class="nav-item"><a class="nav-link {{ request()->routeIs('notifications.*') ? '' : 'collapsed' }}" href="{{ route('notifications.index') }}"><i class="fa-solid fa-bell"></i><span>Notifications</span></a></li>
+                @endcan
                  @if(auth()->user()?->hasAnyRole(['Super Admin', 'Staff']))
                     @php
                         $sidebarChatUnreadCount = app(\App\Http\Controllers\ChatController::class)->unreadCountFor(auth()->user());

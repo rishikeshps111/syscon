@@ -829,6 +829,56 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $this->assertSame(2, $result['failed']);
     }
 
+    public function test_trip_allocation_push_contains_trip_number_date_departure_and_reporting_time(): void
+    {
+        Schema::create('controller_profiles', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('user_id'); $table->unsignedBigInteger('depot_id'); });
+        Schema::create('user_device_tokens', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('user_id'); $table->string('app_type'); $table->string('token'); $table->timestamps(); });
+        \App\Models\UserDeviceToken::create(['user_id' => $this->oldDriver->user_id, 'app_type' => 'driver', 'token' => 'driver-token']);
+        $this->roster->update(['reporting_time' => '07:40']);
+        $firebase = \Mockery::mock(\App\Services\FirebaseMessaging::class);
+        $firebase->shouldReceive('send')->once()->withArgs(function ($token, $title, $body, $data, $appType) {
+            return $token === 'driver-token' && $title === 'Trip Allocated' && $appType === 'driver'
+                && str_contains($body, 'TRP2026#0051-0476') && str_contains($body, '08:00 am')
+                && str_contains($body, '07:40 am') && $data['trip_no'] === 'TRP2026#0051-0476'
+                && $data['trip_date'] === '2026-09-08' && $data['trip_time'] === '08:00'
+                && $data['reporting_time'] === '07:40';
+        })->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
+        $result = (new RosterReassignmentNotifier($firebase))->sendTripDriverChange($this->roster->fresh(), $this->entry, null);
+        $this->assertSame(1, $result['sent']);
+    }
+
+    public function test_vehicle_change_push_reaches_the_assigned_driver(): void
+    {
+        Schema::create('controller_profiles', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('user_id'); $table->unsignedBigInteger('depot_id'); });
+        Schema::create('user_device_tokens', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('user_id'); $table->string('app_type'); $table->string('token'); $table->timestamps(); });
+        \App\Models\UserDeviceToken::create(['user_id' => $this->oldDriver->user_id, 'app_type' => 'driver', 'token' => 'driver-token']);
+        $firebase = \Mockery::mock(\App\Services\FirebaseMessaging::class);
+        $firebase->shouldReceive('send')->once()->withArgs(fn ($token, $title, $body, $data, $appType) =>
+            $token === 'driver-token' && $title === 'Trip Vehicle Changed' && $appType === 'driver'
+            && str_contains($body, 'BUS01') && $data['type'] === 'trip_vehicle_change'
+            && $data['trip_no'] === 'TRP2026#0051-0476')
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
+        $result = (new RosterReassignmentNotifier($firebase))->sendTripVehicleChange($this->roster->fresh(), $this->entry, null);
+        $this->assertSame(1, $result['sent']);
+    }
+
+    public function test_driver_change_push_reaches_new_and_former_drivers(): void
+    {
+        Schema::create('controller_profiles', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('user_id'); $table->unsignedBigInteger('depot_id'); });
+        Schema::create('user_device_tokens', function (Blueprint $table) { $table->id(); $table->unsignedBigInteger('user_id'); $table->string('app_type'); $table->string('token'); $table->timestamps(); });
+        \App\Models\UserDeviceToken::create(['user_id' => $this->oldDriver->user_id, 'app_type' => 'driver', 'token' => 'former-token']);
+        \App\Models\UserDeviceToken::create(['user_id' => $this->freeDriver->user_id, 'app_type' => 'driver', 'token' => 'new-token']);
+        $this->roster->update(['driver_profile_id' => $this->freeDriver->id]);
+        $firebase = \Mockery::mock(\App\Services\FirebaseMessaging::class);
+        $firebase->shouldReceive('send')->twice()->withArgs(fn ($token, $title, $body, $data, $appType) =>
+            in_array($token, ['former-token', 'new-token'], true) && $appType === 'driver'
+            && $data['type'] === 'trip_driver_change'
+            && ($token === 'new-token' ? str_contains($body, 'Reporting time') : str_contains($body, 'no longer assigned')))
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
+        $result = (new RosterReassignmentNotifier($firebase))->sendTripDriverChange($this->roster->fresh(), $this->entry, $this->oldDriver->id);
+        $this->assertSame(2, $result['sent']);
+    }
+
     public function test_conflict_preview_lists_other_trip_identity_service_date_and_duty_times(): void
     {
         $otherTrip = $this->trip->replicate();

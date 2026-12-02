@@ -4,12 +4,28 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\NotificationResource;
+use App\Models\AppNotification;
 use App\Models\TripSheetEntry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 class NotificationController extends Controller
 {
+    public function messages(Request $request)
+    {
+        $data = $request->validate(['per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
+        return response()->json(['success' => true, 'data' => AppNotification::query()
+            ->where('user_id', $request->user()->id)->latest('id')
+            ->paginate($data['per_page'] ?? 20)]);
+    }
+
+    public function markRead(Request $request, AppNotification $notification)
+    {
+        abort_unless($notification->user_id === $request->user()->id, 404);
+        if (! $notification->read_at) $notification->update(['read_at' => now()]);
+        return response()->json(['success' => true, 'data' => $notification]);
+    }
+
     public function index(Request $request)
     {
         $data = $request->validate([

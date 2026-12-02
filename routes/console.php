@@ -30,3 +30,6 @@ Schedule::command('controllers:today-trip-notifications')
 Schedule::command('drivers:today-trip-notifications')
     ->dailyAt('21:00')
     ->withoutOverlapping();
+Schedule::command('notifications:retry-failed')
+    ->hourly()
+    ->withoutOverlapping();

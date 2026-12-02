@@ -147,6 +147,15 @@ class TripDateRescheduler
         $roster->update(['code' => generate_code(Roster::PREFIX_MODULE, $roster->id, 4, 'RST')]);
         $entry->rosters()->attach($roster->id);
         if ($driverId || $vehicleId) $entry->update(['driver_profile_id' => $driverId, 'vehicle_id' => $vehicleId]);
+        if ($driverId) {
+            DB::afterCommit(function () use ($roster, $entry): void {
+                try {
+                    app(RosterReassignmentNotifier::class)->sendTripDriverChange($roster, $entry, null);
+                } catch (\Throwable $exception) {
+                    report($exception);
+                }
+            });
+        }
         $this->summary['rosters']++;
     }
 

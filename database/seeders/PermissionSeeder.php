@@ -196,6 +196,12 @@ class PermissionSeeder extends Seeder
                 'salary-processing.view',
                 'salary-processing.approve',
             ],
+            'Notifications' => [
+                'notifications.view', 'notifications.create', 'notifications.publish',
+            ],
+            'Salary Revisions' => [
+                'salary-revisions.view', 'salary-revisions.create', 'salary-revisions.publish',
+            ],
             'Salary Reports' => [
                 'salary-reports.view',
             ],

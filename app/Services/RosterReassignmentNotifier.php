@@ -7,6 +7,9 @@ use App\Models\Roster;
 use App\Models\TripSheetEntry;
 use App\Models\User;
 use App\Models\UserDeviceToken;
+use App\Models\AppNotification;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Collection;
 use Throwable;
 
@@ -21,7 +24,7 @@ class RosterReassignmentNotifier
         $failed = 0;
         $trip = $entry->code ?: (string) $entry->id;
         $date = $roster->duty_date->format('d M Y');
-        $payload = ['type' => 'trip_vehicle_change', 'trip_sheet_entry_id' => $entry->id, 'old_vehicle_id' => $oldVehicleId];
+        $payload = $this->tripPayload($roster, $entry) + ['type' => 'trip_vehicle_change', 'old_vehicle_id' => $oldVehicleId];
         $vehicle = $roster->vehicle?->vehicle_no ?? 'Not assigned';
         $body = "Vehicle for trip {$trip} on {$date} changed to {$vehicle}.";
         foreach ($this->operationsUsers((int) $roster->depot_id) as $user) {
@@ -42,14 +45,17 @@ class RosterReassignmentNotifier
         $failed = 0;
         $trip = $entry->code ?: (string) $entry->id;
         $date = $roster->duty_date->format('d M Y');
-        $payload = ['type' => 'trip_driver_change', 'trip_sheet_entry_id' => $entry->id];
+        $payload = $this->tripPayload($roster, $entry) + ['type' => $oldDriverId ? 'trip_driver_change' : 'trip_allocated'];
         foreach ($this->operationsUsers((int) $roster->depot_id) as $user) {
             $this->sendToUser($user, 'Trip Driver Changed',
                 "Driver for trip {$trip} on {$date} changed to {$roster->driverProfile->user->name}.",
                 'operations', $roster, $sent, $failed, $payload);
         }
-        $this->sendToUser($roster->driverProfile->user, 'Trip Assignment Updated',
-            "You are assigned to trip {$trip} on {$date}.", 'driver', $roster, $sent, $failed, $payload);
+        $tripTime = $this->timeLabel($entry->departure_time);
+        $reportTime = $this->timeLabel($roster->reporting_time)
+            ?: ($entry->departure_time ? Carbon::parse($entry->departure_time)->subMinutes(20)->format('h:i a') : '-');
+        $this->sendToUser($roster->driverProfile->user, $oldDriverId ? 'Trip Assignment Updated' : 'Trip Allocated',
+            "Trip {$trip} on {$date} at {$tripTime}. Reporting time: {$reportTime}.", 'driver', $roster, $sent, $failed, $payload);
         if ($oldDriver?->user) {
             $this->sendToUser($oldDriver->user, 'Trip Assignment Changed',
                 "You are no longer assigned to trip {$trip} on {$date}.", 'driver', $roster, $sent, $failed, $payload);
@@ -139,13 +145,24 @@ class RosterReassignmentNotifier
         int &$failed,
         array $payload = [],
     ): void {
+        $record = null;
+        if (Schema::hasTable('app_notifications')) {
+            $record = AppNotification::create([
+                'user_id' => $user->id, 'type' => $payload['type'] ?? 'roster_reassignment',
+                'title' => $title, 'body' => $body, 'priority' => 'high',
+                'payload' => $payload + ['roster_id' => $roster->id, 'roster_code' => $roster->code],
+                'dedupe_key' => 'roster:'.$roster->id.':user:'.$user->id.':'.bin2hex(random_bytes(12)),
+            ]);
+        }
         $tokens = $user->deviceTokens->where('app_type', $appType);
 
         if ($tokens->isEmpty()) {
             $failed++;
+            $record?->update(['status' => 'failed', 'attempts' => 1, 'error' => 'No registered device token.']);
             return;
         }
 
+        $delivered = false;
         foreach ($tokens as $device) {
             try {
                 $response = $this->firebase->send($device->token, $title, $body, $payload + [
@@ -160,6 +177,7 @@ class RosterReassignmentNotifier
 
                 if ($response->successful()) {
                     $sent++;
+                    $delivered = true;
                 } else {
                     $failed++;
                     $this->deleteInvalidToken($device, $response->json());
@@ -168,6 +186,25 @@ class RosterReassignmentNotifier
                 $failed++;
             }
         }
+        $record?->update(['status' => $delivered ? 'sent' : 'failed', 'attempts' => 1,
+            'sent_at' => $delivered ? now() : null, 'error' => $delivered ? null : 'Firebase delivery failed.']);
+    }
+
+    private function timeLabel(?string $time): ?string
+    {
+        return $time ? Carbon::parse($time)->format('h:i a') : null;
+    }
+
+    private function tripPayload(Roster $roster, TripSheetEntry $entry): array
+    {
+        return [
+            'trip_sheet_entry_id' => $entry->id,
+            'trip_no' => $entry->code ?: (string) $entry->id,
+            'trip_date' => $entry->sheet?->date?->toDateString() ?: $roster->duty_date?->toDateString(),
+            'trip_time' => $entry->departure_time ? substr($entry->departure_time, 0, 5) : null,
+            'reporting_time' => $roster->reporting_time ? substr($roster->reporting_time, 0, 5)
+                : ($entry->departure_time ? Carbon::parse($entry->departure_time)->subMinutes(20)->format('H:i') : null),
+        ];
     }
 
     private function operationsMessage(Roster $roster, bool $driverChanged, bool $vehicleChanged, ?DriverProfile $oldDriver): string

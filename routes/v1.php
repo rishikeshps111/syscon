@@ -26,6 +26,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
         Route::put('/device-token', [AuthController::class, 'updateDeviceToken'])->name('device-token.update');
         Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::get('/notifications/messages', [NotificationController::class, 'messages'])->name('notifications.messages');
+        Route::patch('/notifications/messages/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.messages.read');
 
         Route::prefix('incidents')->name('incidents.')->group(function () {
             Route::get('/people', [EmployeeIncidentController::class, 'peopleSearch'])->name('people');
