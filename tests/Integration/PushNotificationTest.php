@@ -69,18 +69,26 @@ class PushNotificationTest extends TestCase
         Queue::fake();
     }
 
-    public function test_manual_notification_deduplicates_group_and_specific_user_and_queues_delivery(): void
+    public function test_manual_notification_deduplicates_group_and_specific_user_and_sends_immediately(): void
     {
         $staffRole = Role::findByName('Staff', 'web');
         $payload = ['title' => 'Update', 'message' => 'Please read this notice.', 'priority' => 'high',
             'role_ids' => [$staffRole->id], 'designation_ids' => [1], 'depot_ids' => [1],
             'user_ids' => [$this->staff->id]];
+        \App\Models\UserDeviceToken::create(['user_id' => $this->staff->id,
+            'app_type' => 'operations', 'token' => 'staff-token']);
+        $this->mock(\App\Services\FirebaseMessaging::class)->shouldReceive('send')->once()
+            ->withArgs(fn ($token, $title, $body, $data, $appType) =>
+                $token === 'staff-token' && $title === 'Update'
+                && $body === 'Please read this notice.' && $appType === 'operations')
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
         $this->postJson('/notifications/manage/preview', $payload)->assertOk()->assertJsonPath('recipient_count', 1);
         $id = $this->postJson('/notifications/manage', $payload)->assertCreated()->json('id');
         $this->postJson('/notifications/manage/'.$id.'/publish')->assertOk();
         $this->assertDatabaseCount('app_notifications', 1);
         $this->assertSame('high', AppNotification::firstOrFail()->priority);
-        Queue::assertPushed(DeliverAppNotification::class, 1);
+        $this->assertSame('sent', AppNotification::sole()->status);
+        Queue::assertNothingPushed();
         $this->postJson('/notifications/manage/'.$id.'/publish')->assertStatus(422);
     }
 
@@ -92,6 +100,12 @@ class PushNotificationTest extends TestCase
         $staffRole = Role::findByName('Staff', 'web');
         $payload = ['title' => 'Update', 'message' => 'Please read this notice.', 'priority' => 'medium',
             'role_ids' => [$staffRole->id], 'depot_ids' => [1], 'user_ids' => [$other->id]];
+        foreach ([[$this->staff, 'staff-token'], [$other, 'other-token']] as [$user, $token]) {
+            \App\Models\UserDeviceToken::create(['user_id' => $user->id,
+                'app_type' => 'operations', 'token' => $token]);
+        }
+        $this->mock(\App\Services\FirebaseMessaging::class)->shouldReceive('send')->twice()
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
         $this->postJson('/notifications/manage/preview', $payload)->assertOk()->assertJsonPath('recipient_count', 2);
         $id = $this->postJson('/notifications/manage', $payload)->assertCreated()->json('id');
         $this->actor->revokePermissionTo('notifications.publish');
@@ -100,6 +114,34 @@ class PushNotificationTest extends TestCase
         $this->actor->givePermissionTo('notifications.publish');
         $this->postJson('/notifications/manage/'.$id.'/publish')->assertOk();
         $this->assertEqualsCanonicalizing([$this->staff->id, $other->id], AppNotification::pluck('user_id')->all());
+    }
+
+    public function test_manual_notification_targets_only_active_token_users_and_sends_to_both_apps(): void
+    {
+        $inactive = User::factory()->create(['is_active' => false]);
+        $withoutToken = User::factory()->create(['is_active' => true]);
+        foreach ([[$this->staff, 'staff-driver', 'driver'], [$this->staff, 'staff-operations', 'operations'],
+            [$inactive, 'inactive-token', 'operations']] as [$user, $token, $appType]) {
+            \App\Models\UserDeviceToken::create(['user_id' => $user->id, 'app_type' => $appType, 'token' => $token]);
+        }
+        $this->mock(\App\Services\FirebaseMessaging::class)->shouldReceive('send')->twice()
+            ->withArgs(fn ($token, $title, $body, $data, $appType) =>
+                in_array($token, ['staff-driver', 'staff-operations'], true)
+                && $appType === ($token === 'staff-driver' ? 'driver' : 'operations'))
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{}')));
+        $payload = ['title' => 'Update', 'message' => 'Read this notice.', 'priority' => 'high',
+            'user_ids' => [$this->staff->id, $inactive->id, $withoutToken->id]];
+
+        $this->postJson('/notifications/manage/preview', $payload)->assertOk()->assertJsonPath('recipient_count', 1);
+        $id = $this->postJson('/notifications/manage', $payload)->assertCreated()->json('id');
+        $this->postJson('/notifications/manage/'.$id.'/publish')->assertOk();
+
+        $this->assertDatabaseCount('app_notifications', 2);
+        $this->assertSame(1, (int) DB::table('notification_batches')->where('id', $id)->value('recipient_count'));
+        $this->assertEqualsCanonicalizing(['driver', 'operations'],
+            AppNotification::all()->pluck('payload')->map(fn ($payload) => $payload['app_type'])->all());
+        $this->assertTrue(AppNotification::get()->every(fn ($notification) =>
+            $notification->user_id === $this->staff->id && $notification->status === 'sent'));
     }
 
     public function test_salary_revision_changes_future_basic_only_and_queues_private_alert(): void
@@ -184,13 +226,17 @@ class PushNotificationTest extends TestCase
 
     public function test_failed_delivery_can_be_requeued_without_creating_another_inbox_record(): void
     {
+        \App\Models\UserDeviceToken::create(['user_id' => $this->staff->id,
+            'app_type' => 'operations', 'token' => 'staff-token']);
+        $this->mock(\App\Services\FirebaseMessaging::class)->shouldReceive('send')->once()
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(503, [], '{}')));
         $staffRole = Role::findByName('Staff', 'web');
         $payload = ['title' => 'Update', 'message' => 'Read this notice.', 'priority' => 'low',
             'role_ids' => [$staffRole->id], 'depot_ids' => [1]];
         $id = $this->postJson('/notifications/manage', $payload)->assertCreated()->json('id');
         $this->postJson('/notifications/manage/'.$id.'/publish')->assertOk();
         $message = AppNotification::firstOrFail();
-        $message->update(['status' => 'failed', 'attempts' => 1, 'error' => 'No token']);
+        $this->assertSame('failed', $message->status);
         Queue::fake();
         $this->postJson('/notifications/manage/'.$id.'/retry')->assertOk();
         $this->assertDatabaseCount('app_notifications', 1);

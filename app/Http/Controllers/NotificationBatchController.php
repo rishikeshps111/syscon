@@ -9,6 +9,7 @@ use App\Models\Depot;
 use App\Models\NotificationBatch;
 use App\Models\User;
 use App\Services\AppPush;
+use App\Services\FirebaseMessaging;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -42,7 +43,9 @@ class NotificationBatchController extends Controller
         $users = $targeting['user_ids'] ?? [];
         $profiles = ['driverProfile', 'staffProfile', 'controllerProfile', 'supervisorProfile'];
 
-        return User::query()->where('is_active', true)->where(function (Builder $query) use ($roles, $designations, $depots, $users, $profiles) {
+        return User::query()->where('is_active', true)
+            ->whereHas('deviceTokens', fn (Builder $query) => $query->whereIn('app_type', ['driver', 'operations']))
+            ->where(function (Builder $query) use ($roles, $designations, $depots, $users, $profiles) {
             if ($roles) {
                 $query->where(function (Builder $group) use ($roles, $designations, $depots, $profiles) {
                     $group->whereHas('roles', fn (Builder $role) => $role->whereIn('roles.id', $roles));
@@ -86,6 +89,7 @@ class NotificationBatchController extends Controller
         $data = $request->validate(['q' => ['nullable', 'string', 'max:255']]);
         $search = trim($data['q'] ?? '');
         return response()->json(User::query()->where('is_active', true)
+            ->whereHas('deviceTokens', fn (Builder $query) => $query->whereIn('app_type', ['driver', 'operations']))
             ->when($search, fn ($query) => $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")
                 ->orWhere('code', 'like', "%{$search}%")
                 ->orWhere('ref_code', 'like', "%{$search}%")))
@@ -133,24 +137,35 @@ class NotificationBatchController extends Controller
                 ->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')]);
     }
 
-    public function publish(Request $request, NotificationBatch $batch, AppPush $push)
+    public function publish(Request $request, NotificationBatch $batch, FirebaseMessaging $firebase)
     {
         $this->authorized($request, 'publish');
         abort_unless($batch->status === 'draft', 422);
-        DB::transaction(function () use ($request, $batch, $push) {
+        DB::transaction(function () use ($request, $batch) {
             $batch = NotificationBatch::whereKey($batch->id)->lockForUpdate()->firstOrFail();
             abort_unless($batch->status === 'draft', 422);
             $batch->update(['status' => 'published', 'published_by' => $request->user()->id, 'published_at' => now()]);
-            $count = 0;
-            $this->recipients($batch->targeting ?? [])->orderBy('users.id')->chunkById(100, function ($users) use ($batch, $push, &$count) {
+            $batch->update(['recipient_count' => $this->recipients($batch->targeting ?? [])->count()]);
+        });
+        $this->recipients($batch->targeting ?? [])->with(['deviceTokens' => fn ($query) =>
+            $query->whereIn('app_type', ['driver', 'operations'])])->orderBy('users.id')
+            ->chunkById(100, function ($users) use ($batch, $firebase) {
                 foreach ($users as $user) {
-                    $push->send($user, 'custom_message', $batch->title, $batch->message,
-                        ['batch_id' => $batch->id], "batch:{$batch->id}:user:{$user->id}", $batch->priority, $batch->id);
-                    $count++;
+                    foreach ($user->deviceTokens->pluck('app_type')->unique() as $appType) {
+                        $notification = AppNotification::firstOrCreate([
+                            'dedupe_key' => "batch:{$batch->id}:user:{$user->id}:app:{$appType}",
+                        ], [
+                            'user_id' => $user->id, 'notification_batch_id' => $batch->id,
+                            'type' => 'custom_message', 'title' => $batch->title, 'body' => $batch->message,
+                            'priority' => $batch->priority,
+                            'payload' => ['batch_id' => $batch->id, 'app_type' => $appType],
+                        ]);
+                        if ($notification->wasRecentlyCreated) {
+                            (new DeliverAppNotification($notification->id))->handle($firebase);
+                        }
+                    }
                 }
             });
-            $batch->update(['recipient_count' => $count]);
-        });
         return response()->json(['success' => true, 'message' => 'Notification published.']);
     }
 
