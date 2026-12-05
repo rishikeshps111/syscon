@@ -59,10 +59,30 @@ class VehicleDashboardImageReadController extends Controller
                 ]);
 
             if (! $response->successful()) {
-                Log::warning('Vehicle dashboard image provider request failed.', ['status' => $response->status()]);
-                $status = in_array($response->status(), [401, 403, 429], true) || $response->serverError() ? 503 : 502;
 
-                return $this->failure('Image reading service is unavailable. Please try again later.', $status);
+                $error = $response->json('error');
+
+                Log::error('OpenAI API request failed.', [
+                    'status' => $response->status(),
+                    'model' => $model,
+                    'error' => $error,
+                    'request_id' => $response->header('x-request-id'),
+                ]);
+
+                $status = in_array($response->status(), [401, 403, 429], true)
+                    || $response->serverError() ? 503 : 502;
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Image reading service is unavailable.',
+                    'debug' => [
+                        'status' => $response->status(),
+                        'model' => $model,
+                        'error_message' => $error['message'] ?? 'Unknown error',
+                        'error_type' => $error['type'] ?? null,
+                        'error_code' => $error['code'] ?? null,
+                    ],
+                ], $status);
             }
 
             try {
