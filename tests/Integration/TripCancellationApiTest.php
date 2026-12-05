@@ -127,11 +127,15 @@ class TripCancellationApiTest extends TripAssignmentTestCase
         $other->fill(['driver_profile_id' => $this->freeDriver->id, 'vehicle_id' => null])->save();
         $this->rosterFor($this->freeDriver)->tripSheetEntries()->attach($other);
         $url = '/api/v1/trips/'.$other->id;
-        $this->getJson($url.'/available-drivers')->assertOk()->assertJsonCount(0, 'data');
-        $this->getJson($url.'/available-vehicles')->assertOk()->assertJsonCount(0, 'data');
+        $drivers = $this->getJson($url.'/available-drivers')->assertOk()->json('data');
+        $this->assertNotEmpty(collect($drivers)->firstWhere('driver_profile_id', $this->oldDriver->id)['conflicts']);
+        $vehicles = $this->getJson($url.'/available-vehicles')->assertOk()->json('data');
+        $this->assertNotEmpty(collect($vehicles)->firstWhere('vehicle_id', $vehicle->id)['conflicts']);
         $this->patchJson($this->url('/cancel'), ['reason' => 'Release resources'])->assertOk();
-        $this->getJson($url.'/available-drivers')->assertOk()->assertJsonPath('data.0.driver_profile_id', $this->oldDriver->id);
-        $this->getJson($url.'/available-vehicles')->assertOk()->assertJsonPath('data.0.vehicle_id', $vehicle->id);
+        $drivers = $this->getJson($url.'/available-drivers')->assertOk()->json('data');
+        $this->assertSame([], collect($drivers)->firstWhere('driver_profile_id', $this->oldDriver->id)['conflicts']);
+        $vehicles = $this->getJson($url.'/available-vehicles')->assertOk()->json('data');
+        $this->assertSame([], collect($vehicles)->firstWhere('vehicle_id', $vehicle->id)['conflicts']);
     }
 
     public function test_cancelled_trip_rejects_assignment_and_verification_apis(): void

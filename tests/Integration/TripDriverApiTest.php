@@ -189,15 +189,48 @@ class TripDriverApiTest extends TripAssignmentTestCase
         $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
     }
 
-    public function test_rejects_started_or_completed_trip_even_if_status_is_stale(): void
+    public function test_started_trip_can_list_and_change_driver_without_losing_start_verification(): void
     {
-        foreach ([['status' => 'initial_verification_completed'], ['actual_start_time' => '08:00'],
-            ['is_initial_verified' => true], ['is_final_verified' => true], ['actual_reach_time' => '10:00'], ['status' => 'cancelled']] as $changes) {
+        $this->entry->update(['status' => 'initial_verification_completed', 'actual_start_time' => '08:00',
+            'is_initial_verified' => true]);
+        $this->roster->update(['status' => 'in_progress']);
+        $this->getJson($this->url('/available-drivers'))->assertOk()
+            ->assertJsonCount(2, 'data');
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertOk();
+        $entry = $this->entry->fresh();
+        $this->assertSame($this->freeDriver->id, (int) $entry->driver_profile_id);
+        $this->assertSame('initial_verification_completed', $entry->status);
+        $this->assertSame('08:00', substr($entry->actual_start_time, 0, 5));
+        $this->assertTrue($entry->is_initial_verified);
+        $this->assertFalse($entry->is_driver_verified);
+        $this->assertSame('driver_api', TripAssignmentHistory::sole()->source);
+    }
+
+    public function test_rejects_completed_or_cancelled_trip_even_if_status_is_stale(): void
+    {
+        foreach ([['status' => 'verification_completed'], ['is_final_verified' => true],
+            ['actual_reach_time' => '10:00'], ['status' => 'cancelled']] as $changes) {
             $this->entry->update(array_merge(['status' => 'pending', 'actual_start_time' => null, 'actual_reach_time' => null,
                 'is_initial_verified' => false, 'is_final_verified' => false], $changes));
             $this->getJson($this->url('/available-drivers'))->assertUnprocessable();
             $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertUnprocessable();
         }
+    }
+
+    public function test_started_trip_can_take_driver_from_another_started_trip_after_confirmation(): void
+    {
+        $this->entry->update(['status' => 'initial_verification_completed', 'actual_start_time' => '08:00']);
+        $other = $this->entry->replicate();
+        $other->fill(['driver_profile_id' => $this->freeDriver->id, 'actual_start_time' => '08:00'])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver, ['status' => 'in_progress']);
+        $busyRoster->tripSheetEntries()->attach($other);
+        $warning = $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])
+            ->assertStatus(409)->assertJsonPath('conflicts.0.trip_sheet_entry_id', $other->id);
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id,
+            'confirmation' => $warning->json('confirmation')])->assertOk();
+        $this->assertNull($other->fresh()->driver_profile_id);
+        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertCount(2, TripAssignmentHistory::all());
     }
 
     public function test_rejects_wrong_role_and_destination_depot(): void

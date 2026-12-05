@@ -15,10 +15,11 @@ class TripAssignmentContext
         $depotId = $this->authorize($user, $entry);
         $trip = $entry->sheet?->trip;
 
-        if ($entry->status !== 'pending' || $entry->actual_start_time !== null
-            || $entry->actual_reach_time !== null || $entry->is_initial_verified || $entry->is_final_verified
-            || $entry->sheet->status === 'cancelled' || ! $trip->is_active) {
-            $this->invalid($field, 'The assignment can only be changed before the trip starts.');
+        if (in_array($entry->status, ['cancelled', 'verification_completed'], true)
+            || $entry->actual_reach_time !== null || $entry->is_final_verified
+            || in_array($entry->sheet->status, ['cancelled', 'verification_completed'], true)
+            || ! $trip->is_active) {
+            $this->invalid($field, 'The assignment cannot be changed after the trip ends or is cancelled.');
         }
 
         $rosters = $entry->rosters()->when($lock, fn ($query) => $query->lockForUpdate())->get();

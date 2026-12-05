@@ -151,15 +151,48 @@ class TripVehicleApiTest extends TripAssignmentTestCase
         $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertForbidden();
     }
 
-    public function test_started_completed_and_cancelled_trips_cannot_change_vehicle(): void
+    public function test_started_trip_can_list_and_change_vehicle_without_losing_start_verification(): void
     {
-        foreach ([['status' => 'initial_verification_completed'], ['actual_start_time' => '08:00'],
-            ['is_initial_verified' => true], ['is_final_verified' => true], ['actual_reach_time' => '10:00'], ['status' => 'cancelled']] as $changes) {
+        $this->entry->update(['status' => 'initial_verification_completed', 'actual_start_time' => '08:00',
+            'is_initial_verified' => true]);
+        $this->roster->update(['status' => 'in_progress']);
+        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(2, 'data');
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertOk();
+        $entry = $this->entry->fresh();
+        $this->assertSame($this->freeVehicle->id, (int) $entry->vehicle_id);
+        $this->assertSame('initial_verification_completed', $entry->status);
+        $this->assertSame('08:00', substr($entry->actual_start_time, 0, 5));
+        $this->assertTrue($entry->is_initial_verified);
+        $this->assertFalse($entry->is_vehicle_verified);
+        $this->assertSame('vehicle_api', TripAssignmentHistory::sole()->source);
+    }
+
+    public function test_completed_and_cancelled_trips_cannot_change_vehicle(): void
+    {
+        foreach ([['status' => 'verification_completed'], ['is_final_verified' => true],
+            ['actual_reach_time' => '10:00'], ['status' => 'cancelled']] as $changes) {
             $this->entry->update(array_merge(['status' => 'pending', 'actual_start_time' => null, 'actual_reach_time' => null,
                 'is_initial_verified' => false, 'is_final_verified' => false], $changes));
             $this->getJson($this->url('/available-vehicles'))->assertUnprocessable()->assertJsonValidationErrors('vehicle_id');
             $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertUnprocessable();
         }
+    }
+
+    public function test_started_trip_can_take_vehicle_from_another_started_trip_after_confirmation(): void
+    {
+        $this->entry->update(['status' => 'initial_verification_completed', 'actual_start_time' => '08:00']);
+        $other = $this->entry->replicate();
+        $other->fill(['driver_profile_id' => $this->freeDriver->id, 'vehicle_id' => $this->freeVehicle->id,
+            'actual_start_time' => '08:00'])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver, ['vehicle_id' => $this->freeVehicle->id, 'status' => 'in_progress']);
+        $busyRoster->tripSheetEntries()->attach($other);
+        $warning = $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])
+            ->assertStatus(409)->assertJsonPath('conflicts.0.trip_sheet_entry_id', $other->id);
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id,
+            'confirmation' => $warning->json('confirmation')])->assertOk();
+        $this->assertNull($other->fresh()->vehicle_id);
+        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertCount(2, TripAssignmentHistory::all());
     }
 
     public function test_overnight_conflicts_and_boundary_availability(): void
