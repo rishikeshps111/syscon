@@ -99,16 +99,27 @@ class RosterController extends Controller implements HasMiddleware
     {
         $validated = $request->validated();
         $entryIds = $this->selectedTripEntryIds($validated);
+        $data = $this->payload($validated, $entryIds[0]);
+        $transfer = app(\App\Services\TripAssignmentTransfer::class);
+        $context = new Roster($data);
+        $conflicts = $this->rosterConflicts($context, $entryIds);
+        if ($request->boolean('preview_conflicts')) return response()->json(['conflicts' => $conflicts, 'confirmation' => $transfer->fingerprint($conflicts)]);
+        $transfer->requireConfirmation($conflicts, $validated['confirmation'] ?? null);
 
         $createdRosterId = null;
-        DB::transaction(function () use ($validated, $entryIds, &$createdRosterId) {
+        DB::transaction(function () use ($validated, $entryIds, &$createdRosterId, $transfer) {
             $primaryEntryId = $entryIds[0];
             $data = $this->payload($validated, $primaryEntryId);
+            $context = new Roster($data);
+            $conflicts = $this->rosterConflicts($context, $entryIds, true);
+            $transfer->requireConfirmation($conflicts, $validated['confirmation'] ?? null);
+            $transferId = (string) \Illuminate\Support\Str::uuid();
+            $transfer->displace($conflicts, auth()->user(), 'roster', $transferId);
             $roster = Roster::create($data + ['created_by' => auth()->id(), 'updated_by' => auth()->id()]);
 
             $roster->update(['code' => $this->generateRosterCode($roster->id)]);
             $this->syncRosterTripSheetEntries($roster, $entryIds);
-            $this->syncTripSheetEntry($roster);
+            $this->syncTripSheetEntry($roster, $transferId);
             $createdRosterId = $roster->id;
         });
 
@@ -130,6 +141,10 @@ class RosterController extends Controller implements HasMiddleware
     {
         return view('roster.show', [
             'record' => $roster->load($this->relations()),
+            'assignmentHistory' => \App\Models\TripAssignmentHistory::query()
+                ->whereIn('trip_sheet_entry_id', $roster->tripSheetEntries()->pluck('trip_sheet_entries.id'))
+                ->with(['entry', 'actor', 'oldDriver.user', 'newDriver.user', 'oldVehicle', 'newVehicle'])
+                ->orderByDesc('changed_at')->orderByDesc('id')->get(),
         ]);
     }
 
@@ -157,19 +172,34 @@ class RosterController extends Controller implements HasMiddleware
 
     public function update(UpdateRosterRequest $request, Roster $roster, RosterReassignmentNotifier $notifier)
     {
+        $validated = $request->validated();
+        $entryIds = $this->selectedTripEntryIds($validated);
+        $data = $this->payload($validated, $entryIds[0], $roster);
+        $transfer = app(\App\Services\TripAssignmentTransfer::class);
+        $context = new Roster($data);
+        $context->setAttribute('id', $roster->id);
+        $conflicts = $this->rosterConflicts($context, $entryIds);
+        if ($request->boolean('preview_conflicts')) return response()->json(['conflicts' => $conflicts, 'confirmation' => $transfer->fingerprint($conflicts)]);
+        $transfer->requireConfirmation($conflicts, $validated['confirmation'] ?? null);
         $oldDriverProfileId = $roster->driver_profile_id;
         $oldVehicleId = $roster->vehicle_id;
         $oldEntryIds = $roster->tripSheetEntries()->pluck('trip_sheet_entries.id')->all();
 
-        DB::transaction(function () use ($request, $roster) {
+        DB::transaction(function () use ($request, $roster, $transfer) {
             $roster = Roster::query()->lockForUpdate()->findOrFail($roster->id);
             $validated = $request->validated();
             $entryIds = $this->selectedTripEntryIds($validated);
             $entryId = $entryIds[0];
-
-            $roster->update($this->payload($validated, $entryId, $roster) + ['updated_by' => auth()->id()]);
+            $data = $this->payload($validated, $entryId, $roster);
+            $context = new Roster($data);
+            $context->setAttribute('id', $roster->id);
+            $conflicts = $this->rosterConflicts($context, $entryIds, true);
+            $transfer->requireConfirmation($conflicts, $validated['confirmation'] ?? null);
+            $transferId = (string) \Illuminate\Support\Str::uuid();
+            $transfer->displace($conflicts, auth()->user(), 'roster', $transferId);
+            $roster->update($data + ['updated_by' => auth()->id()]);
             $this->syncRosterTripSheetEntries($roster, $entryIds);
-            $this->syncTripSheetEntry($roster);
+            $this->syncTripSheetEntry($roster, $transferId);
         });
 
         $roster->refresh();
@@ -248,15 +278,31 @@ class RosterController extends Controller implements HasMiddleware
     {
         $validated = $request->validate([
             'driver_profile_id' => ['required', 'integer', 'exists:driver_profiles,id'],
+            'confirmation' => ['nullable', 'string', 'size:64'],
         ]);
+
+        $transfer = app(\App\Services\TripAssignmentTransfer::class);
+        $conflicts = $transfer->conflicts($roster, (int) $validated['driver_profile_id'], null);
+        $conflicts = array_values(array_filter($conflicts, fn ($conflict) => ! $roster->tripSheetEntries()->whereKey($conflict['trip_sheet_entry_id'])->exists()));
+        if ($conflicts && ($validated['confirmation'] ?? null) !== $transfer->fingerprint($conflicts)) {
+            return response()->json(['confirmation_required' => true, 'conflicts' => $conflicts,
+                'confirmation' => $transfer->fingerprint($conflicts)], 409);
+        }
 
         $oldDriverProfileId = $roster->driver_profile_id;
 
-        DB::transaction(function () use ($roster, $validated) {
+        DB::transaction(function () use ($roster, $validated, $transfer) {
             $roster = Roster::query()->lockForUpdate()->findOrFail($roster->id);
             $this->ensureDriverCanBeAssigned((int) $validated['driver_profile_id'], $roster, $roster);
-            $roster->update($validated + ['updated_by' => auth()->id()]);
-            $this->syncTripSheetEntry($roster);
+            $conflicts = array_values(array_filter($transfer->conflicts($roster, (int) $validated['driver_profile_id'], null, true),
+                fn ($conflict) => ! $roster->tripSheetEntries()->whereKey($conflict['trip_sheet_entry_id'])->exists()));
+            $transfer->requireConfirmation($conflicts, $validated['confirmation'] ?? null);
+            $transferId = (string) \Illuminate\Support\Str::uuid();
+            $transfer->displace($conflicts, auth()->user(), 'roster', $transferId);
+            $oldDriver = $roster->driver_profile_id;
+            $oldVehicle = $roster->vehicle_id;
+            $roster->update(['driver_profile_id' => $validated['driver_profile_id'], 'updated_by' => auth()->id()]);
+            $this->syncTripSheetEntry($roster, $transferId);
         });
 
         $roster->refresh();
@@ -275,15 +321,31 @@ class RosterController extends Controller implements HasMiddleware
     {
         $validated = $request->validate([
             'vehicle_id' => ['required', 'integer', 'exists:vehicles,id'],
+            'confirmation' => ['nullable', 'string', 'size:64'],
         ]);
+
+        $transfer = app(\App\Services\TripAssignmentTransfer::class);
+        $conflicts = $transfer->conflicts($roster, null, (int) $validated['vehicle_id']);
+        $conflicts = array_values(array_filter($conflicts, fn ($conflict) => ! $roster->tripSheetEntries()->whereKey($conflict['trip_sheet_entry_id'])->exists()));
+        if ($conflicts && ($validated['confirmation'] ?? null) !== $transfer->fingerprint($conflicts)) {
+            return response()->json(['confirmation_required' => true, 'conflicts' => $conflicts,
+                'confirmation' => $transfer->fingerprint($conflicts)], 409);
+        }
 
         $oldVehicleId = $roster->vehicle_id;
 
-        DB::transaction(function () use ($roster, $validated) {
+        DB::transaction(function () use ($roster, $validated, $transfer) {
             $roster = Roster::query()->lockForUpdate()->findOrFail($roster->id);
             $this->ensureVehicleCanBeAssigned((int) $validated['vehicle_id'], $roster, $roster);
-            $roster->update($validated + ['updated_by' => auth()->id()]);
-            $this->syncTripSheetEntry($roster);
+            $conflicts = array_values(array_filter($transfer->conflicts($roster, null, (int) $validated['vehicle_id'], true),
+                fn ($conflict) => ! $roster->tripSheetEntries()->whereKey($conflict['trip_sheet_entry_id'])->exists()));
+            $transfer->requireConfirmation($conflicts, $validated['confirmation'] ?? null);
+            $transferId = (string) \Illuminate\Support\Str::uuid();
+            $transfer->displace($conflicts, auth()->user(), 'roster', $transferId);
+            $oldDriver = $roster->driver_profile_id;
+            $oldVehicle = $roster->vehicle_id;
+            $roster->update(['vehicle_id' => $validated['vehicle_id'], 'updated_by' => auth()->id()]);
+            $this->syncTripSheetEntry($roster, $transferId);
         });
 
         $roster->refresh();
@@ -362,9 +424,9 @@ class RosterController extends Controller implements HasMiddleware
         $driverContext = new Roster($context);
         $driverContext->setAttribute('id', $roster?->id);
         $availableIds = app(\App\Services\TripDriverAssignment::class)
-            ->available($driverContext, new TripSheetEntry, false)->pluck('id');
+            ->available($driverContext, new TripSheetEntry, false, allowBusy: true)->pluck('id');
         $availableVehicleIds = app(\App\Services\TripVehicleAssignment::class)
-            ->available($driverContext, new TripSheetEntry, false)->pluck('id');
+            ->available($driverContext, new TripSheetEntry, false, allowBusy: true)->pluck('id');
 
         return response()->json([
             'driver_ids' => DriverProfile::query()->whereNotIn('id', $availableIds)->pluck('id'),
@@ -470,7 +532,7 @@ class RosterController extends Controller implements HasMiddleware
         if (in_array($data['status'] ?? 'assigned', ['assigned', 'unassigned'], true)) {
             $data['status'] = ($data['driver_profile_id'] || $data['vehicle_id']) ? 'assigned' : 'unassigned';
         }
-        unset($data['trip_sheet_entry_ids']);
+        unset($data['trip_sheet_entry_ids'], $data['preview_conflicts'], $data['confirmation']);
 
         if ($data['driver_profile_id'] ?? null) {
             $this->ensureDriverCanBeAssigned((int) $data['driver_profile_id'], $data, $currentRoster);
@@ -540,7 +602,7 @@ class RosterController extends Controller implements HasMiddleware
             ->first(fn(TripAssignment $assignment) => $assignment->from_date?->lte($date) && $assignment->to_date?->gte($date));
     }
 
-    private function syncTripSheetEntry(Roster $roster): void
+    private function syncTripSheetEntry(Roster $roster, ?string $transferId = null): void
     {
         $roster->loadMissing('tripSheetEntries');
 
@@ -550,12 +612,14 @@ class RosterController extends Controller implements HasMiddleware
             return;
         }
 
-        $entries->each(fn(TripSheetEntry $entry) => $this->syncTripSheetEntryColumns($entry, $roster));
+        $entries->each(fn(TripSheetEntry $entry) => $this->syncTripSheetEntryColumns($entry, $roster, $transferId));
     }
 
-    private function syncTripSheetEntryColumns(TripSheetEntry $entry, Roster $roster): void
+    private function syncTripSheetEntryColumns(TripSheetEntry $entry, Roster $roster, ?string $transferId = null): void
     {
         $entry = TripSheetEntry::query()->lockForUpdate()->findOrFail($entry->id);
+        $oldDriver = $entry->driver_profile_id;
+        $oldVehicle = $entry->vehicle_id;
         $updates = [];
 
         if (Schema::hasColumn('trip_sheet_entries', 'driver_profile_id')) {
@@ -586,7 +650,15 @@ class RosterController extends Controller implements HasMiddleware
 
         if ($updates) {
             $entry->update($updates);
+            app(\App\Services\TripAssignmentTransfer::class)->record($entry, $roster->id, auth()->user(), 'roster', $transferId, $oldDriver, $oldVehicle);
         }
+    }
+
+    private function rosterConflicts(Roster $context, array $entryIds, bool $lock = false): array
+    {
+        $conflicts = app(\App\Services\TripAssignmentTransfer::class)->conflicts(
+            $context, $context->driver_profile_id, $context->vehicle_id, $lock);
+        return array_values(array_filter($conflicts, fn ($conflict) => ! in_array($conflict['trip_sheet_entry_id'], $entryIds, true)));
     }
 
     private function ensureDriverCanBeAssigned(int $driverProfileId, array|Roster $context, ?Roster $currentRoster = null): void
@@ -597,7 +669,7 @@ class RosterController extends Controller implements HasMiddleware
             $roster->setAttribute('id', $currentRoster->id);
         }
         if (! app(\App\Services\TripDriverAssignment::class)
-            ->available($roster, new TripSheetEntry, false, $driverProfileId)->contains('id', $driverProfileId)) {
+            ->available($roster, new TripSheetEntry, false, $driverProfileId, true, '', true)->contains('id', $driverProfileId)) {
             throw ValidationException::withMessages([
                 'driver_profile_id' => 'Select an active, available driver from this depot with a valid licence and no applicable leave.',
             ]);
@@ -612,7 +684,7 @@ class RosterController extends Controller implements HasMiddleware
             $roster->setAttribute('id', $currentRoster->id);
         }
         if (! app(\App\Services\TripVehicleAssignment::class)
-            ->available($roster, new TripSheetEntry, false, $vehicleId)->contains('id', $vehicleId)) {
+            ->available($roster, new TripSheetEntry, false, $vehicleId, '', true)->contains('id', $vehicleId)) {
             throw ValidationException::withMessages([
                 'vehicle_id' => 'Select an active, available vehicle from this depot.',
             ]);
@@ -654,7 +726,7 @@ class RosterController extends Controller implements HasMiddleware
             'states' => State::orderBy('name')->get(['id', 'name']),
             'oems' => Oem::orderBy('oem_name')->get(['id', 'oem_name']),
             'depots' => Depot::orderBy('name')->get(['id', 'name', 'state_id']),
-            'drivers' => DriverProfile::with('user')->orderBy('id')->get(),
+            'drivers' => DriverProfile::whereHas('user', fn ($q) => $q->where('is_active', true)->role('Driver'))->with('user')->orderBy('id')->get(),
             'vehicles' => Vehicle::where('status', 'Active')->orderBy('vehicle_no')->get(['id', 'vehicle_code', 'vehicle_no', 'capacity_seating', 'capacity_load', 'chassis_no', 'registration_valid_upto', 'fitness_expiry', 'pollution_expiry', 'insurance_expiry', 'oem_id', 'depot_id', 'state_id']),
             'supervisors' => SupervisorProfile::with('user')->orderBy('id')->get(),
             'controllers' => ControllerProfile::with('user')->orderBy('id')->get(),

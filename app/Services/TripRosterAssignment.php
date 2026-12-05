@@ -7,31 +7,37 @@ use App\Models\{DriverProfile, Roster, Trip, TripSheetEntry, User, Vehicle};
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
 
 class TripRosterAssignment
 {
     public function authorize(User $user, Trip $trip): void
     {
         abort_unless($user->is_active && $user->can('rosters.create'), 403);
-        // if (! $user->hasRole('Super Admin')) {
-        //     foreach (['Supervisor' => 'supervisorProfile', 'Controller' => 'controllerProfile', 'Staff' => 'staffProfile'] as $role => $relation) {
-        //         if ($user->hasRole($role) && $user->{$relation}?->depot_id) {
-        //             abort_unless((int) $user->{$relation}->depot_id === (int) $trip->depot_id, 403);
-        //         }
-        //     }
-        // }
+        if (! $user->hasRole('Super Admin')) {
+            foreach (['Supervisor' => 'supervisorProfile', 'Controller' => 'controllerProfile', 'Staff' => 'staffProfile'] as $role => $relation) {
+                if ($user->hasRole($role) && $user->{$relation}?->depot_id) {
+                    abort_unless((int) $user->{$relation}->depot_id === (int) $trip->depot_id, 403);
+                }
+            }
+        }
     }
 
-    public function assign(User $user, Trip $trip, int $entryId, int $driverId, ?int $vehicleId = null, ?array $expected = null): string
+    public function assign(User $user, Trip $trip, int $entryId, int $driverId, ?int $vehicleId = null, ?array $expected = null, ?string $confirmation = null, string $source = 'roster'): string
     {
         $this->authorize($user, $trip);
-        return DB::transaction(function () use ($user, $trip, $entryId, $driverId, $vehicleId, $expected) {
+        return DB::transaction(function () use ($user, $trip, $entryId, $driverId, $vehicleId, $expected, $confirmation, $source) {
             // Serialize same-trip changes and competing allocations of a driver/vehicle.
             $trip = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
             $checked = $this->inspect($user, $trip, $entryId, $driverId, $vehicleId, $expected, true);
             if ($checked['status'] === 'unchanged') return 'unchanged';
             ['entry' => $entry, 'existing' => $existing, 'vehicle' => $vehicle, 'vehicleId' => $vehicleId,
                 'context' => $context, 'date' => $date, 'start' => $start] = $checked;
+            $transfer = app(TripAssignmentTransfer::class);
+            $conflicts = $checked['conflicts'];
+            $transfer->requireConfirmation($conflicts, $confirmation);
+            $transferId = (string) Str::uuid();
+            $transfer->displace($conflicts, $user, $source, $transferId);
             $oldDriverId = $existing?->driver_profile_id ?? $entry->driver_profile_id;
             $oldVehicleId = $existing?->vehicle_id ?? $entry->vehicle_id;
             $driverChanged = (int) $oldDriverId !== $driverId;
@@ -68,6 +74,7 @@ class TripRosterAssignment
                 $entryData += ['is_vehicle_verified' => false, 'vehicle_verified_by' => null, 'vehicle_verified_at' => null];
             }
             $entry->update($entryData);
+            $transfer->record($entry, $roster->id, $user, $source, $transferId, $oldDriverId, $oldVehicleId);
             DB::afterCommit(function () use ($roster, $entry, $oldDriverId, $oldVehicleId, $driverChanged, $vehicleChanged, $existing) {
                 try {
                     $notifier = app(RosterReassignmentNotifier::class);
@@ -126,20 +133,16 @@ class TripRosterAssignment
         $this->require($driver->user?->is_active && $driver->user->hasRole('Driver'), 'The selected driver is inactive or does not have the Driver role.');
         [, $dutyEnd] = app(TripAssignmentContext::class)->window($context);
         $this->require($driver->expiry_date && $driver->expiry_date->toDateString() >= $dutyEnd->toDateString(), 'The driver licence is not valid through duty end.');
-        if (in_array($driverId, app(TripAssignmentContext::class)->busyIds($context, 'driver_profile_id', [$driverId], $lock), true)) {
-            throw $this->conflict($context, 'driver_profile_id', $driverId);
-        }
-        $this->require(app(TripDriverAssignment::class)->available($context, $entry, false, $driverId, $lock)->contains('id', $driverId),
+        $this->require(app(TripDriverAssignment::class)->available($context, $entry, false, $driverId, $lock, '', true)->contains('id', $driverId),
             'The driver is on approved or auto-marked leave for this duty.');
-        if ($vehicleId && in_array($vehicleId, app(TripAssignmentContext::class)->busyIds($context, 'vehicle_id', [$vehicleId], $lock), true)) {
-            throw $this->conflict($context, 'vehicle_id', $vehicleId);
-        }
+        $conflicts = app(TripAssignmentTransfer::class)->conflicts($context, $driverId, $vehicleId, $lock);
+        $conflicts = array_values(array_filter($conflicts, fn ($conflict) => $conflict['trip_sheet_entry_id'] !== $entry->id));
         $unchanged = $existing && (int) $existing->driver_profile_id === $driverId && (int) $existing->vehicle_id === (int) $vehicleId
             && (int) $entry->driver_profile_id === $driverId && (int) $entry->vehicle_id === (int) $vehicleId;
         $snapshot = $this->snapshot($trip, $entry, $existing);
         $this->require(! isset($expected['snapshot']) || hash_equals($expected['snapshot'], $snapshot),
             'The assignment changed since preview. Upload again to review the latest assignment.');
-        return compact('entry', 'existing', 'vehicle', 'vehicleId', 'driver', 'context', 'date', 'start', 'end', 'snapshot')
+        return compact('entry', 'existing', 'vehicle', 'vehicleId', 'driver', 'context', 'date', 'start', 'end', 'snapshot', 'conflicts')
             + ['status' => $unchanged ? 'unchanged' : ($existing ? 'updated' : 'created')];
     }
 

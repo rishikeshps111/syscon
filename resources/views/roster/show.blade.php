@@ -136,5 +136,6 @@
                 </div>
             </div>
         </div>
+        @include('trip.partials.assignment-history')
     </section>
 </x-app-layout>

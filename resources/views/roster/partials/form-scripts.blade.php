@@ -47,12 +47,29 @@
             renderSelectedTrips();
         });
 
-        $('#commonForm').on('submit', function () {
-            var submitBtn = $(this).find('.roster-submit-btn');
-            var loadingText = submitBtn.text().trim() === 'Update' ? 'Updating...' : 'Creating...';
-            submitBtn.prop('disabled', true).html(
-                '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>' + loadingText
-            );
+        $('#commonForm').on('submit', async function (event) {
+            event.preventDefault();
+            var form = this;
+            var submitBtn = $(form).find('.roster-submit-btn');
+            submitBtn.prop('disabled', true);
+            try {
+                var data = new FormData(form);
+                data.set('preview_conflicts', '1');
+                var response = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+                if (!response.ok) throw new Error('Could not check assignment conflicts. Review the form and try again.');
+                var preview = await response.json();
+                if (preview.conflicts.length) {
+                    if (!await confirmAssignmentTransfer(preview.conflicts)) return;
+                }
+                var input = form.querySelector('input[name="confirmation"]') || document.createElement('input');
+                input.type = 'hidden'; input.name = 'confirmation'; input.value = preview.confirmation;
+                form.appendChild(input);
+                form.submit();
+            } catch (error) {
+                window.alert(error.message);
+            } finally {
+                submitBtn.prop('disabled', false);
+            }
         });
     });
 

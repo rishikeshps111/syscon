@@ -6,12 +6,117 @@ use App\Http\Controllers\Api\V1\TripController;
 use App\Http\Middleware\TrackStaffUserLog;
 use App\Models\Leave;
 use App\Models\Roster;
+use App\Models\TripAssignmentHistory;
 use App\Services\RosterReassignmentNotifier;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\TripAssignmentTestCase;
 
 class TripDriverApiTest extends TripAssignmentTestCase
 {
+    public function test_confirmed_takeover_clears_old_trip_and_records_actor_and_time(): void
+    {
+        $other = $this->entry->replicate();
+        $other->fill(['driver_profile_id' => $this->freeDriver->id])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver);
+        $busyRoster->tripSheetEntries()->attach($other);
+
+        $listing = $this->getJson($this->url('/available-drivers'))->assertOk();
+        $candidate = collect($listing->json('data'))->firstWhere('driver_profile_id', $this->freeDriver->id);
+        $this->assertSame($other->id, $candidate['conflicts'][0]['trip_sheet_entry_id']);
+
+        $warning = $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])
+            ->assertStatus(409)->assertJsonPath('confirmation_required', true);
+        $this->assertSame($this->freeDriver->id, (int) $other->fresh()->driver_profile_id);
+
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id,
+            'confirmation' => $warning->json('confirmation')])->assertOk();
+        $this->assertNull($other->fresh()->driver_profile_id);
+        $this->assertNull($other->fresh()->vehicle_id);
+        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertSame($this->freeDriver->id, (int) $this->entry->fresh()->driver_profile_id);
+        $history = TripAssignmentHistory::orderBy('id')->get();
+        $this->assertCount(2, $history);
+        $this->assertSame($this->supervisor->id, (int) $history[0]->changed_by);
+        $this->assertSame($history[0]->transfer_id, $history[1]->transfer_id);
+        $this->assertSame(now()->format('Y-m-d H:i:s'), $history[0]->changed_at->format('Y-m-d H:i:s'));
+    }
+
+    public function test_roster_web_reassignment_requires_confirmation_for_busy_driver(): void
+    {
+        $this->mock(RosterReassignmentNotifier::class)->shouldReceive('send')->andReturn(['sent' => 0, 'failed' => 0]);
+        $this->withoutMiddleware(TrackStaffUserLog::class);
+        $this->supervisor->givePermissionTo(Permission::create(['name' => 'rosters.edit', 'guard_name' => 'web', 'group_name' => 'Roster']));
+        $this->actingAs($this->supervisor, 'web');
+        $other = $this->entry->replicate();
+        $other->fill(['driver_profile_id' => $this->freeDriver->id])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver);
+        $busyRoster->tripSheetEntries()->attach($other);
+
+        $url = '/rosters/'.$this->roster->id.'/reassign-driver';
+        $warning = $this->postJson($url, ['driver_profile_id' => $this->freeDriver->id])
+            ->assertStatus(409)->assertJsonPath('confirmation_required', true);
+        $this->postJson($url, ['driver_profile_id' => $this->freeDriver->id,
+            'confirmation' => $warning->json('confirmation')])->assertOk();
+        $this->assertNull($other->fresh()->driver_profile_id);
+        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertSame($this->freeDriver->id, (int) $this->entry->fresh()->driver_profile_id);
+    }
+
+    public function test_takeover_clears_each_entry_on_a_shared_conflicting_roster(): void
+    {
+        $first = $this->entry->replicate();
+        $first->fill(['driver_profile_id' => $this->freeDriver->id])->save();
+        $second = $this->entry->replicate();
+        $second->fill(['driver_profile_id' => $this->freeDriver->id])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver);
+        $busyRoster->tripSheetEntries()->attach([$first->id, $second->id]);
+        $warning = $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])
+            ->assertStatus(409);
+        $this->assertCount(2, $warning->json('conflicts'));
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id,
+            'confirmation' => $warning->json('confirmation')])->assertOk();
+        foreach ([$first, $second] as $entry) {
+            $this->assertNull($entry->fresh()->driver_profile_id);
+            $this->assertSame('unassigned', $entry->fresh()->rosters->sole()->status);
+        }
+        $this->assertCount(3, \App\Models\TripAssignmentHistory::all());
+    }
+
+    public function test_nonoverlapping_trip_keeps_its_assignment(): void
+    {
+        $sheet = \App\Models\TripSheet::create(['trip_id' => $this->entry->sheet->trip_id,
+            'date' => '2026-09-09', 'status' => 'pending']);
+        $other = $this->entry->replicate();
+        $other->fill(['trip_sheet_id' => $sheet->id, 'driver_profile_id' => $this->freeDriver->id])->save();
+        $laterRoster = $this->rosterFor($this->freeDriver, ['duty_date' => '2026-09-09']);
+        $laterRoster->tripSheetEntries()->attach($other);
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertOk();
+        $this->assertSame($this->freeDriver->id, (int) $other->fresh()->driver_profile_id);
+        $this->assertSame('assigned', $laterRoster->fresh()->status);
+        $this->assertCount(1, TripAssignmentHistory::all());
+    }
+
+    public function test_changed_conflicts_require_a_fresh_confirmation(): void
+    {
+        $first = $this->entry->replicate();
+        $first->fill(['driver_profile_id' => $this->freeDriver->id])->save();
+        $firstRoster = $this->rosterFor($this->freeDriver);
+        $firstRoster->tripSheetEntries()->attach($first);
+        $warning = $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])
+            ->assertStatus(409);
+
+        $second = $this->entry->replicate();
+        $second->fill(['driver_profile_id' => $this->freeDriver->id])->save();
+        $secondRoster = $this->rosterFor($this->freeDriver);
+        $secondRoster->tripSheetEntries()->attach($second);
+
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id,
+            'confirmation' => $warning->json('confirmation')])->assertStatus(409)->assertJsonCount(2, 'conflicts');
+        $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
+        $this->assertSame($this->freeDriver->id, (int) $first->fresh()->driver_profile_id);
+        $this->assertSame($this->freeDriver->id, (int) $second->fresh()->driver_profile_id);
+        $this->assertSame(0, TripAssignmentHistory::count());
+    }
     public function test_available_driver_search_matches_name_or_code_and_keeps_availability_rules(): void
     {
         $this->freeDriver->user->update(['name' => 'Ravi Kumar', 'code' => 'DRV-4821']);
@@ -19,16 +124,16 @@ class TripDriverApiTest extends TripAssignmentTestCase
         $busy->user->update(['name' => 'Ravi Busy', 'code' => 'DRV-4822']);
         $this->rosterFor($busy);
 
-        foreach (['rAvI', '4821'] as $search) {
+        foreach (['rAvI' => 2, '4821' => 1] as $search => $count) {
             $this->getJson($this->url('/available-drivers').'?search='.$search)->assertOk()
-                ->assertJsonCount(1, 'data')
-                ->assertJsonPath('data.0.driver_profile_id', $this->freeDriver->id);
+                ->assertJsonCount($count, 'data');
         }
 
-        $this->getJson($this->url('/available-drivers').'?search=4822')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-drivers').'?search=4822')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.driver_profile_id', $busy->id);
         $this->getJson($this->url('/available-drivers').'?search=missing')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($this->url('/available-drivers').'?search=%20%20')->assertOk()
-            ->assertJsonCount(1, 'data');
+            ->assertJsonCount(3, 'data');
     }
 
     public function test_lists_only_other_eligible_depot_drivers(): void
@@ -43,12 +148,9 @@ class TripDriverApiTest extends TripAssignmentTestCase
         Leave::create(['user_id' => $leave->user_id, 'leave_for' => 'driver', 'status' => 'Approved',
             'from_date' => '2026-09-08', 'to_date' => '2026-09-08', 'shift' => 'Morning']);
 
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertExactJson([
-            'success' => true, 'data' => [[
-                'driver_profile_id' => $this->freeDriver->id, 'name' => $this->freeDriver->user->name,
-                'code' => $this->freeDriver->user->code, 'depot_id' => 1,
-            ]],
-        ]);
+        $listed = $this->getJson($this->url('/available-drivers'))->assertOk()->json('data');
+        $this->assertEqualsCanonicalizing([$this->oldDriver->id, $this->freeDriver->id, $busy->id], array_column($listed, 'driver_profile_id'));
+        $this->assertNotEmpty(collect($listed)->firstWhere('driver_profile_id', $busy->id)['conflicts']);
     }
 
     public function test_changes_driver_and_clears_verification(): void
@@ -81,9 +183,9 @@ class TripDriverApiTest extends TripAssignmentTestCase
 
     public function test_rechecks_availability_after_listing(): void
     {
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
         $this->rosterFor($this->freeDriver);
-        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertUnprocessable();
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertStatus(409);
         $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
     }
 
@@ -123,17 +225,17 @@ class TripDriverApiTest extends TripAssignmentTestCase
     {
         $this->roster->update(['shift_start_time' => '01:00', 'shift_end_time' => '08:00', 'shift_type' => 'night']);
         $busy = $this->rosterFor($this->freeDriver, ['duty_date' => '2026-09-07', 'shift_start_time' => '22:00', 'shift_end_time' => '02:00']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
         $busy->update(['shift_end_time' => '01:00']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
     }
 
     public function test_completed_and_overdue_in_progress_rosters_are_free(): void
     {
         $busy = $this->rosterFor($this->freeDriver, ['status' => 'completed']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
         $busy->update(['status' => 'in_progress', 'duty_date' => '2026-09-05']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
     }
 
     public function test_missing_or_ambiguous_roster_is_rejected(): void
@@ -149,7 +251,7 @@ class TripDriverApiTest extends TripAssignmentTestCase
     {
         $this->roster->update(['shift_start_time' => '22:00', 'shift_end_time' => '06:00']);
         $this->freeDriver->update(['expiry_date' => '2026-09-08']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
     }
 
     public function test_old_driver_cannot_fall_back_to_original_assignment_for_verification(): void
@@ -165,17 +267,17 @@ class TripDriverApiTest extends TripAssignmentTestCase
     {
         $running = $this->entry->replicate();
         $running->fill(['driver_profile_id' => $this->freeDriver->id, 'actual_start_time' => '07:00'])->save();
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(0, 'data');
-        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertUnprocessable();
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertStatus(409);
     }
 
     public function test_leave_on_another_shift_or_cancelled_leave_does_not_block(): void
     {
         $leave = Leave::create(['user_id' => $this->freeDriver->user_id, 'leave_for' => 'driver', 'status' => 'Approved',
             'from_date' => '2026-09-08', 'to_date' => '2026-09-08', 'shift' => 'Night']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
         $leave->update(['shift' => 'Morning', 'status' => 'Cancelled']);
-        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-drivers'))->assertOk()->assertJsonCount(2, 'data');
         $leave->update(['status' => 'Auto Marked']);
         $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertUnprocessable();
     }

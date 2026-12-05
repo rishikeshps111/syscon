@@ -157,6 +157,8 @@ class MonthlyRosterImport
             $checked = app(TripRosterAssignment::class)->inspect($user, $trip, $entry->id, $driver->id, $preview['_vehicle_id'] ?? null);
             $preview['status'] = ['created' => 'ready_create', 'updated' => 'ready_update', 'unchanged' => 'unchanged'][$checked['status']];
             $preview['_snapshot'] = $checked['snapshot'];
+            $preview['conflicts'] = $checked['conflicts'];
+            $preview['_approved_conflict_ids'] = array_map(fn ($conflict) => $this->conflictKey($conflict), $checked['conflicts']);
             $preview['reason'] = $checked['status'] === 'unchanged' ? 'The same driver and vehicle are already assigned.' : '';
         } catch (ValidationException $exception) {
             $preview['reason'] = implode(' ', $exception->validator->errors()->all());
@@ -179,10 +181,11 @@ class MonthlyRosterImport
             foreach ([[$index, $previous], [$previous, $index]] as [$target, $conflicting]) {
                 $label = $row['_driver_id'] === $other['_driver_id'] ? 'Driver' : 'Vehicle';
                 $conflict = $previews[$conflicting];
-                $previews[$target]['status'] = 'issue';
                 $previews[$target]['reason'] = trim($previews[$target]['reason'].' '.$label.' overlaps uploaded row '.$conflict['line']
-                    .' (Trip Code '.$conflict['trip_code'].', service '.$conflict['service'].' on '.$conflict['display_date'].').');
+                    .'; later row takes priority.');
+                if (isset($conflict['_entry_id'])) $previews[$target]['_approved_conflict_ids'][] = 'entry:'.$conflict['_entry_id'];
                 $previews[$target]['conflicts'][] = [
+                    'trip_sheet_entry_id' => $conflict['_entry_id'] ?? null,
                     'trip_code' => $conflict['trip_code'], 'parent_trip_code' => '', 'service_code' => $conflict['service'],
                     'date' => $conflict['display_date'], 'start_time' => Carbon::createFromTimestamp($conflict['_start'], config('app.timezone'))->format('H:i'),
                     'end_time' => Carbon::createFromTimestamp($conflict['_end'], config('app.timezone'))->format('H:i'),
@@ -196,8 +199,15 @@ class MonthlyRosterImport
     public function save(User $user, Trip $trip, array $preview): array
     {
         try {
+            $transfer = app(TripAssignmentTransfer::class);
+            $checked = app(TripRosterAssignment::class)->inspect($user, $trip, $preview['_entry_id'], $preview['_driver_id'], $preview['_vehicle_id'] ?? null);
+            $currentIds = array_map(fn ($conflict) => $this->conflictKey($conflict), $checked['conflicts']);
+            if (array_diff($currentIds, $preview['_approved_conflict_ids'] ?? [])) {
+                return ['status' => 'skipped', 'reason' => 'New conflicting trips appeared after preview. Upload again to review them.', 'conflicts' => $checked['conflicts']];
+            }
             $status = app(TripRosterAssignment::class)->assign($user, $trip, $preview['_entry_id'], $preview['_driver_id'], $preview['_vehicle_id'] ?? null,
-                ['code' => $preview['trip_code'], 'date' => $preview['date'], 'service' => $preview['_service'], 'snapshot' => $preview['_snapshot']]);
+                ['code' => $preview['trip_code'], 'date' => $preview['date'], 'service' => $preview['_service'], 'snapshot' => $preview['_snapshot']],
+                $transfer->fingerprint($checked['conflicts']), 'import');
             return ['status' => $status, 'reason' => ''];
         } catch (ValidationException $exception) {
             return ['status' => 'skipped', 'reason' => implode(' ', $exception->validator->errors()->all()),
@@ -210,6 +220,11 @@ class MonthlyRosterImport
     private function driverLabel(?User $user): string
     {
         return $user?->name ?? '';
+    }
+
+    private function conflictKey(array $conflict): string
+    {
+        return $conflict['trip_sheet_entry_id'] ? 'entry:'.$conflict['trip_sheet_entry_id'] : 'roster:'.$conflict['roster_id'];
     }
 
     private function date(mixed $value): ?Carbon

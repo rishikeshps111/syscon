@@ -34,6 +34,8 @@ class StoreRosterRequest extends FormRequest
             'remarks' => ['nullable', 'string'],
             'status' => ['nullable', Rule::in(array_keys(Roster::STATUSES))],
             'attendance_status' => ['nullable', Rule::in(array_keys(Roster::ATTENDANCE_STATUSES))],
+            'preview_conflicts' => ['nullable', 'boolean'],
+            'confirmation' => ['nullable', 'string', 'size:64'],
         ];
     }
 

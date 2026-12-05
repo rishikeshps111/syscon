@@ -56,7 +56,7 @@ class TripController extends Controller implements HasMiddleware
             new Middleware(PermissionMiddleware::using('trips.view'), ['index', 'show', 'export', 'completedTrips', 'completedTripsExport', 'completedTripView', 'completedTripPdf', 'tripReport', 'downloadTripReport']),
             new Middleware(PermissionMiddleware::using('trips.create'), ['create', 'store']),
             new Middleware(PermissionMiddleware::using('trips.edit'), ['edit', 'update', 'status']),
-            new Middleware(PermissionMiddleware::using('trips.sheet'), ['sheet', 'createSheetEntry', 'editSheetEntry', 'duplicateSheetEntry', 'storeSheet', 'destroySheetEntry', 'sheetView', 'importSheetForm', 'importSheet', 'sampleSheetExcel', 'dorForm', 'storeDor', 'dorPreview']),
+            new Middleware(PermissionMiddleware::using('trips.sheet'), ['sheet', 'assignmentHistory', 'createSheetEntry', 'editSheetEntry', 'duplicateSheetEntry', 'storeSheet', 'destroySheetEntry', 'sheetView', 'importSheetForm', 'importSheet', 'sampleSheetExcel', 'dorForm', 'storeDor', 'dorPreview']),
             new Middleware(PermissionMiddleware::using('rosters.create'), ['updateRoster', 'storeRosterUpdates']),
             new Middleware(PermissionMiddleware::using('trips.delete'), ['destroy']),
         ];
@@ -383,6 +383,30 @@ class TripController extends Controller implements HasMiddleware
         ]);
     }
 
+    public function assignmentHistory(Trip $trip, TripSheetEntry $tripSheetEntry)
+    {
+        abort_unless((int) $tripSheetEntry->sheet?->trip_id === (int) $trip->id, 404);
+
+        $history = \App\Models\TripAssignmentHistory::query()
+            ->where('trip_sheet_entry_id', $tripSheetEntry->id)
+            ->with(['actor', 'oldDriver.user', 'newDriver.user', 'oldVehicle', 'newVehicle'])
+            ->orderByDesc('changed_at')->orderByDesc('id')->get();
+
+        return response()->json([
+            'trip_code' => $tripSheetEntry->code ?: 'Entry #'.$tripSheetEntry->id,
+            'history' => $history->map(fn ($change) => [
+                'changed_by' => $change->actor?->name ?? 'Deleted user',
+                'changed_at' => $change->changed_at?->timezone(config('app.timezone'))->format('d-m-Y h:i A'),
+                'old_driver' => $change->oldDriver?->user?->name ?? 'None',
+                'new_driver' => $change->newDriver?->user?->name ?? 'None',
+                'old_vehicle' => $change->oldVehicle?->vehicle_no ?? 'None',
+                'new_vehicle' => $change->newVehicle?->vehicle_no ?? 'None',
+                'source' => in_array($change->source, ['driver_api', 'vehicle_api'], true)
+                    ? 'Application' : ucfirst(str_replace('_', ' ', $change->source)),
+            ])->values(),
+        ]);
+    }
+
     public function createSheetEntry(Trip $trip)
     {
         return view('trip.sheet-form', $this->sheetFormData($trip, null, 'create'));
@@ -578,6 +602,10 @@ class TripController extends Controller implements HasMiddleware
             'record' => $trip,
             'entries' => $query->paginate($perPage)->withQueryString(),
             'filters' => $request->only(['entry_date', 'ser_search', 'per_page']),
+            'assignmentHistory' => \App\Models\TripAssignmentHistory::query()
+                ->where('trip_id', $trip->id)
+                ->with(['entry', 'actor', 'oldDriver.user', 'newDriver.user', 'oldVehicle', 'newVehicle'])
+                ->orderByDesc('changed_at')->orderByDesc('id')->paginate(50, ['*'], 'history_page')->withQueryString(),
         ]);
     }
 
@@ -670,6 +698,8 @@ class TripController extends Controller implements HasMiddleware
                 ->where('depot_id', $trip->depot_id)
                 ->where('vehicle_classification_id', $trip->vehicle_classification_id)
                 ->where('status', 'Active'))],
+            'preview_conflicts' => ['nullable', 'boolean'],
+            'confirmed_conflicts' => ['nullable', 'json'],
         ]);
 
         $selectedIds = array_map('intval', $validated['selected_ids']);
@@ -683,6 +713,26 @@ class TripController extends Controller implements HasMiddleware
 
         $service = app(\App\Services\TripRosterAssignment::class);
         $service->authorize($request->user(), $trip);
+
+        if ($request->boolean('preview_conflicts')) {
+            $warnings = [];
+            foreach ($entries as $entry) {
+                $assignment = $validated['assignments'][$entry->id] ?? [];
+                if (empty($assignment['driver_profile_id']) || empty($assignment['vehicle_id'])) continue;
+                try {
+                    $checked = $service->inspect($request->user(), $trip, $entry->id,
+                        (int) $assignment['driver_profile_id'], (int) $assignment['vehicle_id']);
+                    if ($checked['conflicts']) {
+                        $warnings[$entry->id] = ['conflicts' => $checked['conflicts'],
+                            'confirmation' => app(\App\Services\TripAssignmentTransfer::class)->fingerprint($checked['conflicts'])];
+                    }
+                } catch (ValidationException $exception) {
+                    // The normal save response reports validation errors per row.
+                }
+            }
+            return response()->json(['warnings' => $warnings]);
+        }
+        $confirmations = json_decode($validated['confirmed_conflicts'] ?? '{}', true) ?: [];
         $result = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0, 'reasons' => []];
         foreach ($entries as $entry) {
             $assignment = $validated['assignments'][$entry->id] ?? [];
@@ -691,7 +741,8 @@ class TripController extends Controller implements HasMiddleware
                     throw ValidationException::withMessages(['assignment' => 'Driver and vehicle are required.']);
                 }
                 $status = $service->assign($request->user(), $trip, $entry->id,
-                    (int) $assignment['driver_profile_id'], (int) $assignment['vehicle_id']);
+                    (int) $assignment['driver_profile_id'], (int) $assignment['vehicle_id'], null,
+                    $confirmations[$entry->id] ?? null);
                 $result[$status]++;
             } catch (ValidationException $exception) {
                 $this->skipRosterResult($result, $entry, implode(' ', $exception->validator->errors()->all()));
@@ -1163,6 +1214,7 @@ class TripController extends Controller implements HasMiddleware
             ? route('trips.sheet.entries.dor.preview', [$trip->id, $entry->id])
             : null;
         $dorLabel = $entry->dor ? 'Edit DOR' : 'Create DOR';
+        $historyUrl = route('trips.sheet.entries.assignment-history', [$trip->id, $entry->id]);
 
         if ($entry->dor?->is_completed && ! $this->canCompleteDor()) {
             $dorActions = '<li><a class="dropdown-item" href="'.e($dorPreviewUrl).'">View DOR</a></li>';
@@ -1184,6 +1236,7 @@ class TripController extends Controller implements HasMiddleware
             .'<button type="submit" class="dropdown-item text-danger">Delete</button>'
             .'</form></li>'
             .$dorActions
+            .'<li><button type="button" class="dropdown-item view-assignment-history" data-url="'.e($historyUrl).'">Assignment History</button></li>'
             .'</ul></div></div>';
     }
 

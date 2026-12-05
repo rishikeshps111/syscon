@@ -321,7 +321,6 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             $table->unsignedBigInteger('updated_by')->nullable();
         });
         Schema::table('rosters', function (Blueprint $table) {
-            $table->unsignedBigInteger('trip_assignment_id')->nullable();
             $table->unsignedBigInteger('state_id')->nullable();
             $table->unsignedBigInteger('oem_id')->nullable();
             $table->string('reporting_time')->nullable();

@@ -83,7 +83,25 @@
         $('#addNotification').on('click',()=>{ $('#notificationForm')[0].reset(); $('#notificationUsers').empty(); modal.find('select').trigger('change'); $('#notificationErrors').empty(); $('#recipientPreview').text('Choose a role or specific users, then preview recipients.'); $('#notificationModalTitle').text('Add Notification'); $('#notificationModalBody form').show(); modal.modal('show'); });
         $('#previewRecipients').on('click',()=>{$.post(base+'/preview',$('#notificationForm').serialize()+'&_token='+encodeURIComponent(csrf)).done(r=>$('#recipientPreview').text(r.recipient_count+' recipients selected')).fail(x=>$('#notificationErrors').text(x.responseJSON?.message||'Unable to preview recipients.'));});
         $('#notificationForm').on('submit',function(e){e.preventDefault();const button=$(this).find('[type=submit]').prop('disabled',true).text('Saving...');$('#notificationErrors').empty();$.post(base,$(this).serialize()+'&_token='+encodeURIComponent(csrf)).done(r=>{modal.modal('hide');table.ajax.reload();showToast('success',r.message);}).fail(x=>$('#notificationErrors').text(x.responseJSON?.message||'Unable to save notification.')).always(()=>button.prop('disabled',false).text('Save Draft'));});
-        $(document).on('click','.publish-batch',function(){if(!confirm('Publish this notification to its selected recipients?'))return;$.post(base+'/'+$(this).data('id')+'/publish',{_token:csrf}).done(r=>{table.ajax.reload();showToast('success',r.message);}).fail(x=>showToast('error',x.responseJSON?.message||'Unable to publish.'));});
+        $(document).on('click','.publish-batch',async function(){
+            const button=$(this);
+            const result=await Swal.fire({
+                title:'Publish notification?',
+                text:'This notification will be sent to its selected recipients.',
+                icon:'warning',
+                showCancelButton:true,
+                confirmButtonText:'Yes, publish',
+                cancelButtonText:'Cancel',
+                confirmButtonColor:'#0d6efd',
+                cancelButtonColor:'#6c757d'
+            });
+            if(!result.isConfirmed)return;
+            button.prop('disabled',true);
+            $.post(base+'/'+button.data('id')+'/publish',{_token:csrf})
+                .done(r=>{table.ajax.reload();showToast('success',r.message);})
+                .fail(x=>showToast('error',x.responseJSON?.message||'Unable to publish.'))
+                .always(()=>button.prop('disabled',false));
+        });
         $(document).on('click','.retry-batch',function(){$.post(base+'/'+$(this).data('id')+'/retry',{_token:csrf}).done(r=>showToast('success',r.message)).fail(x=>showToast('error',x.responseJSON?.message||'Unable to retry.'));});
         $(document).on('click','.view-batch',function(){
             $.get(base+'/'+$(this).data('id')).done(r=>{

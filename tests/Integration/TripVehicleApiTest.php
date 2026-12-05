@@ -7,12 +7,33 @@ use App\Models\Roster;
 use App\Models\TripAssignment;
 use App\Models\TripSheetEntry;
 use App\Models\Vehicle;
+use App\Models\TripAssignmentHistory;
 use App\Services\RosterReassignmentNotifier;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\TripAssignmentTestCase;
 
 class TripVehicleApiTest extends TripAssignmentTestCase
 {
+    public function test_confirmed_vehicle_takeover_clears_old_trip_and_links_history(): void
+    {
+        $other = $this->entry->replicate();
+        $other->fill(['driver_profile_id' => $this->freeDriver->id, 'vehicle_id' => $this->freeVehicle->id])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver, ['vehicle_id' => $this->freeVehicle->id]);
+        $busyRoster->tripSheetEntries()->attach($other);
+
+        $warning = $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])
+            ->assertStatus(409)->assertJsonPath('conflicts.0.trip_sheet_entry_id', $other->id);
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id,
+            'confirmation' => $warning->json('confirmation')])->assertOk();
+
+        $this->assertNull($other->fresh()->driver_profile_id);
+        $this->assertNull($other->fresh()->vehicle_id);
+        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertSame($this->freeVehicle->id, (int) $this->entry->fresh()->vehicle_id);
+        $changes = TripAssignmentHistory::orderBy('id')->get();
+        $this->assertCount(2, $changes);
+        $this->assertSame($changes[0]->transfer_id, $changes[1]->transfer_id);
+    }
     private Vehicle $oldVehicle;
 
     private Vehicle $freeVehicle;
@@ -23,16 +44,16 @@ class TripVehicleApiTest extends TripAssignmentTestCase
         $busy = $this->vehicle(['vehicle_no' => 'BUS-4722', 'vehicle_code' => 'VEH-9022']);
         $this->rosterFor($this->freeDriver, ['vehicle_id' => $busy->id]);
 
-        foreach (['bUs-47', '9021'] as $search) {
+        foreach (['bUs-47' => 2, '9021' => 1] as $search => $count) {
             $this->getJson($this->url('/available-vehicles').'?search='.$search)->assertOk()
-                ->assertJsonCount(1, 'data')
-                ->assertJsonPath('data.0.vehicle_id', $this->freeVehicle->id);
+                ->assertJsonCount($count, 'data');
         }
 
-        $this->getJson($this->url('/available-vehicles').'?search=9022')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-vehicles').'?search=9022')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.vehicle_id', $busy->id);
         $this->getJson($this->url('/available-vehicles').'?search=missing')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($this->url('/available-vehicles').'?search=%20%20')->assertOk()
-            ->assertJsonCount(1, 'data');
+            ->assertJsonCount(3, 'data');
     }
 
     protected function setUp(): void
@@ -57,15 +78,9 @@ class TripVehicleApiTest extends TripAssignmentTestCase
         }
         $busy = $this->vehicle();
         $this->rosterFor($this->freeDriver, ['vehicle_id' => $busy->id]);
-        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertExactJson([
-            'success' => true,
-            'data' => [[
-                'vehicle_id' => $this->freeVehicle->id,
-                'vehicle_no' => $this->freeVehicle->vehicle_no,
-                'vehicle_code' => $this->freeVehicle->vehicle_code,
-                'depot_id' => 1,
-            ]],
-        ]);
+        $listed = $this->getJson($this->url('/available-vehicles'))->assertOk()->json('data');
+        $this->assertEqualsCanonicalizing([$this->oldVehicle->id, $this->freeVehicle->id, $busy->id], array_column($listed, 'vehicle_id'));
+        $this->assertNotEmpty(collect($listed)->firstWhere('vehicle_id', $busy->id)['conflicts']);
     }
 
     public function test_changes_vehicle_and_clears_only_vehicle_verification(): void
@@ -105,10 +120,9 @@ class TripVehicleApiTest extends TripAssignmentTestCase
 
     public function test_rechecks_conflicts_after_vehicle_list_was_loaded(): void
     {
-        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(2, 'data');
         $this->rosterFor($this->freeDriver, ['vehicle_id' => $this->freeVehicle->id]);
-        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertUnprocessable()
-            ->assertJsonValidationErrors('vehicle_id');
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertStatus(409);
         $this->assertSame($this->oldVehicle->id, (int) $this->entry->fresh()->vehicle_id);
     }
 
@@ -153,21 +167,21 @@ class TripVehicleApiTest extends TripAssignmentTestCase
         $this->roster->update(['shift_start_time' => '01:00', 'shift_end_time' => '08:00']);
         $busy = $this->rosterFor($this->freeDriver, ['vehicle_id' => $this->freeVehicle->id, 'duty_date' => '2026-09-07',
             'shift_start_time' => '22:00', 'shift_end_time' => '02:00']);
-        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(2, 'data');
         $busy->update(['shift_end_time' => '01:00']);
-        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(2, 'data');
     }
 
     public function test_completed_and_overdue_rosters_release_vehicle_but_running_trip_blocks(): void
     {
         $busy = $this->rosterFor($this->freeDriver, ['vehicle_id' => $this->freeVehicle->id, 'status' => 'completed']);
-        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(2, 'data');
         $busy->update(['status' => 'in_progress', 'duty_date' => '2026-09-05']);
-        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/available-vehicles'))->assertOk()->assertJsonCount(2, 'data');
         $busy->delete();
         $running = $this->entry->replicate();
         $running->fill(['vehicle_id' => $this->freeVehicle->id, 'actual_start_time' => '07:00'])->save();
-        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertUnprocessable();
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertStatus(409);
     }
 
     public function test_rejects_missing_ambiguous_inactive_or_incomplete_roster(): void

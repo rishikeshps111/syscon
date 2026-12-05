@@ -62,8 +62,7 @@
                             <li>Use the recorded driver name. Duplicate names are flagged for correction.</li>
                             <li>A vehicle is optional. If provided, the vehicle is validated and assigned. If blank, no
                                 vehicle is required.</li>
-                            <li>Duty times come from the trip sheet. Conflicting duties and other issues are shown in
-                                preview.</li>
+                            <li>Duty times come from the trip sheet. Conflicting trips are shown in preview and move to No Assignments after confirmation. Later overlapping rows take priority.</li>
                         </ul>
                     </details>
                     <div class="ri-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>No rosters

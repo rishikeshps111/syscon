@@ -197,7 +197,8 @@
     });
     reset.addEventListener('click', () => { if (!locked()) { filters.forEach(input => { input.value = ''; }); changeFilters(); } });
 
-    form.addEventListener('submit', event => {
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
         if (locked() || selectedCount() === 0) { event.preventDefault(); return; }
         clearTimeout(debounce);
         version++;
@@ -212,6 +213,29 @@
         form.appendChild(hidden);
         saving = true;
         controls();
+        try {
+            const data = new FormData(form);
+            data.set('preview_conflicts', '1');
+            const response = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+            if (!response.ok) throw new Error('Could not check assignment conflicts. Please try again.');
+            const preview = await response.json();
+            const warnings = Object.values(preview.warnings || {});
+            const conflicts = warnings.flatMap(item => item.conflicts);
+            if (conflicts.length) {
+                if (!await confirmAssignmentTransfer(conflicts)) {
+                    saving = false; controls(); return;
+                }
+            }
+            const confirmations = {};
+            Object.entries(preview.warnings || {}).forEach(([id, item]) => { confirmations[id] = item.confirmation; });
+            const confirmInput = document.createElement('input');
+            confirmInput.type = 'hidden'; confirmInput.name = 'confirmed_conflicts'; confirmInput.value = JSON.stringify(confirmations);
+            form.appendChild(confirmInput);
+            form.submit();
+        } catch (error) {
+            saving = false; controls();
+            window.alert(error.message);
+        }
     });
     document.addEventListener('roster-import-busy', event => {
         importBusy = event.detail.busy;

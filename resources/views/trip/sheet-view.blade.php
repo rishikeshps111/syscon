@@ -218,6 +218,7 @@
                 {{ $entries->onEachSide(1)->links('pagination::bootstrap-5') }}
             </div>
         </div>
+        @include('trip.partials.assignment-history')
     </section>
 
     <style>

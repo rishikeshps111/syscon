@@ -138,11 +138,13 @@ abstract class TripAssignmentTestCase extends TestCase
             $table->string('status');
             $table->string('attendance_status')->nullable();
             $table->boolean('inherit_trip_assignment')->default(true);
+            $table->unsignedBigInteger('trip_assignment_id')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users');
             $table->foreignId('updated_by')->nullable()->constrained('users');
             $table->timestamps();
         });
         (require database_path('migrations/2026_06_08_000001_create_roster_trip_sheet_entries_table.php'))->up();
+        (require database_path('migrations/2026_12_05_000001_create_trip_assignment_histories_table.php'))->up();
         Schema::create('leaves', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained();

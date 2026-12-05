@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
 
 class TripDriverAssignment
 {
@@ -20,7 +21,7 @@ class TripDriverAssignment
         return $this->assignments->context($user, $entry, $lock);
     }
 
-    public function available(Roster $roster, TripSheetEntry $entry, bool $excludeCurrent = true, ?int $lockedDriverId = null, bool $lock = true, string $search = ''): Collection
+    public function available(Roster $roster, TripSheetEntry $entry, bool $excludeCurrent = true, ?int $lockedDriverId = null, bool $lock = true, string $search = '', bool $allowBusy = false): Collection
     {
         [, $end] = $this->window($roster);
         $drivers = DriverProfile::query()
@@ -41,24 +42,32 @@ class TripDriverAssignment
             ->whereIn('status', ['Approved', 'Auto Marked'])
             ->when($lockedDriverId && $lock, fn ($query) => $query->lockForUpdate())->get();
 
-        return $drivers->reject(fn ($driver) => in_array((int) $driver->id, $busy, true)
+        return $drivers->reject(fn ($driver) => (! $allowBusy && in_array((int) $driver->id, $busy, true))
             || $leaves->contains(fn ($leave) => (int) $leave->user_id === (int) $driver->user_id
                 && $this->leaveOverlaps($leave, $roster)))
             ->sortBy(fn ($driver) => $driver->user->name)->values();
     }
 
-    public function change(User $user, int $entryId, int $driverId): array
+    public function change(User $user, int $entryId, int $driverId, ?string $confirmation = null): array
     {
-        return DB::transaction(function () use ($user, $entryId, $driverId) {
+        return DB::transaction(function () use ($user, $entryId, $driverId, $confirmation) {
             // Serialize requests for the same trip and competing requests for the same driver.
             $entry = TripSheetEntry::query()->lockForUpdate()->findOrFail($entryId);
             $roster = $this->context($user, $entry, true);
             DriverProfile::query()->lockForUpdate()->findOrFail($driverId);
-            if (! $this->available($roster, $entry, true, $driverId)->contains('id', $driverId)) {
+            if (! $this->available($roster, $entry, true, $driverId, true, '', true)->contains('id', $driverId)) {
                 $this->invalid('Select another active, available driver from your depot with a valid licence.');
             }
 
+            $transfer = app(TripAssignmentTransfer::class);
+            $conflicts = array_values(array_filter($transfer->conflicts($roster, $driverId, null, true),
+                fn ($conflict) => $conflict['trip_sheet_entry_id'] !== $entry->id));
+            $transfer->requireConfirmation($conflicts, $confirmation);
+            $transferId = (string) Str::uuid();
+            $transfer->displace($conflicts, $user, 'driver_api', $transferId);
+
             $oldDriverId = $roster->driver_profile_id;
+            $oldVehicleId = $roster->vehicle_id;
             if ($roster->tripSheetEntries()->count() > 1) {
                 // Preserve the original driver's other trips and reserve the replacement for this duty window.
                 $replacement = $roster->replicate(['code', 'attendance_status', 'created_by', 'updated_by']);
@@ -87,6 +96,8 @@ class TripDriverAssignment
                 'driver_verified_by' => null,
                 'driver_verified_at' => null,
             ]);
+
+            $transfer->record($entry, $roster->id, $user, 'driver_api', $transferId, $oldDriverId, $oldVehicleId);
 
             return [$entry, $roster, $oldDriverId];
         }, 3);

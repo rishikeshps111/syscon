@@ -122,21 +122,11 @@
                 return;
             }
 
-            if ($(this).data('assigned') == 1 && !$(this).hasClass('is-selected')) {
-                showToast('warning', 'Driver already associated with another active roaster in this time slot.');
-                return;
-            }
-
             $('#modalDriver').val($(this).data('id'));
             markSelectedCard('#driverCardList', $(this).data('id'));
         });
 
         $(document).on('click', '.vehicle-card', function () {
-            if ($(this).data('assigned') == 1 && !$(this).hasClass('is-selected')) {
-                showToast('warning', 'Vehicle already associated with another active roaster in this time slot.');
-                return;
-            }
-
             $('#modalVehicle').val($(this).data('id'));
             markSelectedCard('#vehicleCardList', $(this).data('id'));
         });
@@ -188,20 +178,27 @@
             });
         });
 
-        function submitModal(form, url, modal) {
+        function submitModal(form, url, modal, confirmation) {
             var button = form.find('.modal-submit-btn');
             button.prop('disabled', true);
 
             $.ajax({
                 url: url,
                 type: 'POST',
-                data: form.serialize(),
+                data: form.serialize() + (confirmation ? '&confirmation=' + encodeURIComponent(confirmation) : ''),
                 success: function (response) {
                     $(modal).modal('hide');
                     table.ajax.reload();
                     showToast('success', response.message);
                 },
                 error: function (xhr) {
+                    if (xhr.status === 409 && xhr.responseJSON?.confirmation_required) {
+                        var conflicts = xhr.responseJSON.conflicts || [];
+                        confirmAssignmentTransfer(conflicts).then(function (confirmed) {
+                            if (confirmed) submitModal(form, url, modal, xhr.responseJSON.confirmation);
+                        });
+                        return;
+                    }
                     showToast('error', xhr.responseJSON?.message || 'Something went wrong');
                 },
                 complete: function () {

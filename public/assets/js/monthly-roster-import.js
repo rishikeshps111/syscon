@@ -86,8 +86,8 @@
                                     card.className = 'ri-conflict';
                                     const label = document.createElement('span');
                                     label.className = 'ri-conflict-label';
-                                    label.textContent = conflict.source === 'upload' ? `Uploaded row ${conflict.row}`
-                                        : `${conflict.resource === 'vehicle' ? 'Vehicle' : 'Driver'} assigned to another trip`;
+                                    label.textContent = conflict.source === 'upload' ? `Uploaded row ${conflict.row} (later row wins)`
+                                        : 'This trip will move to No Assignments';
                                     const code = document.createElement('strong');
                                     code.className = 'ri-conflict-code';
                                     code.textContent = conflict.trip_code;
@@ -110,7 +110,7 @@
         });
         get('[data-import-page]').textContent = `Page ${page} of ${pages} (${data.total} rows)`;
         summary.textContent = data.phase === 'done' ? `Import completed: ${totals(data)}.`
-            : `${data.summary.ready_create} ready to create, ${data.summary.ready_update} ready to update, ${data.summary.unchanged} unchanged, ${data.summary.blank} blank, ${data.summary.issue} with issues. Only eligible rows will be updated after confirmation.`;
+            : `${data.summary.ready_create} ready to create, ${data.summary.ready_update} ready to update, ${data.summary.unchanged} unchanged, ${data.summary.blank} blank, ${data.summary.issue} with issues. Conflicting trips shown below will lose driver and bus assignments after confirmation. Later overlapping upload rows take priority.`;
         preview.classList.remove('d-none');
     }
 

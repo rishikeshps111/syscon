@@ -222,6 +222,30 @@
         </div>
     </section>
 
+    <div class="modal fade" id="assignmentHistoryModal" tabindex="-1" aria-labelledby="assignmentHistoryTitle" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content assignment-history-modal">
+                <div class="modal-header assignment-history-header">
+                    <div>
+                        <div class="assignment-history-eyebrow">TRIP SHEET</div>
+                        <h5 class="modal-title" id="assignmentHistoryTitle">Assignment History</h5>
+                        <p class="mb-0" id="assignmentHistorySubtitle">Driver and bus assignment changes</p>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body assignment-history-body">
+                    <div class="assignment-history-summary" id="assignmentHistorySummary"></div>
+                    <div class="table-responsive assignment-history-table-wrap">
+                        <table class="table align-middle assignment-history-table">
+                            <thead><tr><th>Changed by</th><th>Date and time</th><th>Driver</th><th>Bus</th><th>Source</th></tr></thead>
+                            <tbody id="assignmentHistoryRows" aria-live="polite"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <style>
          .route-stops-horizontal {
     display: flex !important;
@@ -445,6 +469,27 @@
             margin: 0;
             width: 18px;
         }
+        #assignmentHistoryModal .assignment-history-modal { border: 0; border-radius: 16px; overflow: hidden; box-shadow: 0 24px 60px rgba(8, 35, 65, .25); }
+        #assignmentHistoryModal .assignment-history-header { align-items: flex-start; background: linear-gradient(125deg, #0b2b50, #164b7b); border: 0; color: #fff; padding: 24px 28px; }
+        #assignmentHistoryModal .assignment-history-eyebrow { color: #a9d5f5; font-size: 11px; font-weight: 700; letter-spacing: .14em; margin-bottom: 7px; }
+        #assignmentHistoryModal .modal-title { color: #fff; font-size: 22px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+        #assignmentHistoryModal .assignment-history-header p { color: #d9eafa; font-size: 13px; margin-top: 5px; }
+        #assignmentHistoryModal .assignment-history-body { background: #f5f8fc; padding: 24px 28px 28px; }
+        #assignmentHistoryModal .assignment-history-summary { color: #475569; font-size: 13px; font-weight: 600; margin-bottom: 16px; }
+        #assignmentHistoryModal .assignment-history-table-wrap { background: #fff; border: 1px solid #dce6f0; border-radius: 12px; box-shadow: 0 3px 12px rgba(20, 57, 93, .06); }
+        #assignmentHistoryModal .assignment-history-table { margin: 0; min-width: 900px; table-layout: fixed; width: 100%; }
+        #assignmentHistoryModal .assignment-history-table th { background: #eaf2fa; border-bottom: 1px solid #d8e5f1; color: #24445f; font-size: 12px; font-weight: 700; padding: 14px 18px; text-transform: uppercase; }
+        #assignmentHistoryModal .assignment-history-table td { border-color: #e8eef5; color: #24364a; font-size: 14px; overflow-wrap: anywhere; padding: 16px 18px; vertical-align: middle; }
+        #assignmentHistoryModal .assignment-history-table tbody tr:nth-child(even) { background: #f8fbfe; }
+        #assignmentHistoryModal .assignment-history-table th:nth-child(1) { width: 16%; }
+        #assignmentHistoryModal .assignment-history-table th:nth-child(2) { width: 19%; }
+        #assignmentHistoryModal .assignment-history-table th:nth-child(3), #assignmentHistoryModal .assignment-history-table th:nth-child(4) { width: 26%; }
+        #assignmentHistoryModal .assignment-history-table th:nth-child(5) { width: 13%; }
+        #assignmentHistoryModal .assignment-history-old { color: #64748b; }
+        #assignmentHistoryModal .assignment-history-arrow { color: #2380c2; font-weight: 800; padding: 0 5px; }
+        #assignmentHistoryModal .assignment-history-source { background: #e8f3fb; border-radius: 999px; color: #145b8b; display: inline-block; font-size: 12px; font-weight: 700; padding: 5px 10px; }
+        #assignmentHistoryModal .assignment-history-empty { color: #64748b; padding: 30px 18px; text-align: center; }
+        @media (max-width: 575px) { #assignmentHistoryModal .assignment-history-header, #assignmentHistoryModal .assignment-history-body { padding: 20px; } }
     </style>
 
     @section('scripts')
@@ -529,6 +574,40 @@
                     $('.assignment-filter').prop('checked', false);
                     $('.assignment-filter[value="all"]').prop('checked', true);
                     sheetEntryTable.ajax.reload();
+                });
+
+                $(document).on('click', '.view-assignment-history', function () {
+                    const rows = $('#assignmentHistoryRows').empty();
+                    $('#assignmentHistoryTitle').text('Assignment History');
+                    $('#assignmentHistorySummary').text('Loading changes...');
+                    $('<tr><td colspan="5" class="assignment-history-empty">Loading assignment history...</td></tr>').appendTo(rows);
+                    $('#assignmentHistoryModal').modal('show');
+                    $.getJSON($(this).data('url')).done(function (response) {
+                        $('#assignmentHistoryTitle').text(response.trip_code);
+                        $('#assignmentHistorySummary').text(response.history.length + (response.history.length === 1 ? ' recorded change' : ' recorded changes') + ' · Newest first');
+                        rows.empty();
+                        if (!response.history.length) {
+                            $('<tr><td colspan="5" class="assignment-history-empty">No assignment changes recorded for this trip yet.</td></tr>').appendTo(rows);
+                            return;
+                        }
+                        response.history.forEach(function (change) {
+                            const row = $('<tr>');
+                            $('<td>').text(change.changed_by).appendTo(row);
+                            $('<td>').text(change.changed_at).appendTo(row);
+                            [[change.old_driver, change.new_driver], [change.old_vehicle, change.new_vehicle]].forEach(function (pair) {
+                                const cell = $('<td>').appendTo(row);
+                                $('<span class="assignment-history-old">').text(pair[0]).appendTo(cell);
+                                $('<span class="assignment-history-arrow" aria-hidden="true">').text('→').appendTo(cell);
+                                $('<span>').text(pair[1]).appendTo(cell);
+                            });
+                            $('<td>').append($('<span class="assignment-history-source">').text(change.source)).appendTo(row);
+                            rows.append(row);
+                        });
+                    }).fail(function () {
+                        $('#assignmentHistorySummary').text('');
+                        rows.empty();
+                        $('<tr><td colspan="5" class="assignment-history-empty text-danger">Unable to load assignment history. Please try again.</td></tr>').appendTo(rows);
+                    });
                 });
 
                 $(document).on('submit', '.delete-sheet-entry', function (event) {

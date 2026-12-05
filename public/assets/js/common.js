@@ -10,6 +10,30 @@ function showToast(icon, message) {
     });
 }
 
+async function confirmAssignmentTransfer(conflicts) {
+    const lines = conflicts.map(item => [
+        item.trip_code || 'Trip',
+        [item.date, [item.start_time, item.end_time].filter(Boolean).join('–')].filter(Boolean).join(' '),
+        item.status ? `(${item.status.replaceAll('_', ' ')})` : ''
+    ].filter(Boolean).join(' · '));
+
+    const result = await Swal.fire({
+        title: 'Reassign driver and bus?',
+        icon: 'warning',
+        text: `These trips will lose both driver and bus assignments:\n\n${lines.join('\n')}\n\nContinue?`,
+        showCancelButton: true,
+        confirmButtonText: 'Yes, reassign',
+        cancelButtonText: 'Cancel',
+        confirmButtonColor: '#0d6efd',
+        cancelButtonColor: '#6c757d',
+        didOpen: () => {
+            Swal.getHtmlContainer().style.whiteSpace = 'pre-line';
+        }
+    });
+
+    return result.isConfirmed;
+}
+
 function togglePassword(inputId) {
     let input = document.getElementById(inputId);
     let icon = input.nextElementSibling.querySelector('i');

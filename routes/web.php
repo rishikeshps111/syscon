@@ -343,6 +343,8 @@ Route::middleware('auth')->group(function () {
         ->name('trip-assignments.destroy');
     Route::get('/trips/{trip}/sheet-view', [TripController::class, 'sheetView'])
         ->name('trips.sheet.view');
+    Route::get('/trips/{trip}/sheet-entries/{tripSheetEntry}/assignment-history', [TripController::class, 'assignmentHistory'])
+        ->name('trips.sheet.entries.assignment-history');
     Route::get('/trips/{trip}/update-roster', [TripController::class, 'updateRoster'])
         ->name('trips.roster.update');
     Route::post('/trips/{trip}/update-roster', [TripController::class, 'storeRosterUpdates'])

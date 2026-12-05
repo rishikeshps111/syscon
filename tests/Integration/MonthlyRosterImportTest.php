@@ -17,6 +17,112 @@ use Tests\Support\TripAssignmentTestCase;
 
 class MonthlyRosterImportTest extends TripAssignmentTestCase
 {
+    public function test_manage_trip_sheet_assignment_history_is_scoped_and_ordered(): void
+    {
+        $this->supervisor->givePermissionTo(Permission::create(['name' => 'trips.sheet', 'guard_name' => 'web', 'group_name' => 'Trip']));
+        $url = route('trips.sheet.entries.assignment-history', [$this->trip->id, $this->entry->id]);
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'history');
+        $history = \App\Models\TripAssignmentHistory::class;
+        $base = ['trip_id' => $this->trip->id, 'trip_sheet_entry_id' => $this->entry->id,
+            'trip_code' => $this->entry->code, 'roster_id' => $this->roster->id,
+            'changed_by' => $this->supervisor->id, 'source' => 'import',
+            'old_driver_profile_id' => $this->oldDriver->id, 'new_driver_profile_id' => $this->freeDriver->id,
+            'old_vehicle_id' => $this->vehicle->id, 'new_vehicle_id' => null];
+        $history::create($base + ['transfer_id' => (string) \Illuminate\Support\Str::uuid(),
+            'changed_at' => '2026-09-08 09:00:00']);
+        $history::create(array_replace($base, ['transfer_id' => (string) \Illuminate\Support\Str::uuid(),
+            'source' => 'roster', 'changed_at' => '2026-09-08 10:00:00']));
+
+        $response = $this->getJson($url)->assertOk()->assertJsonCount(2, 'history')
+            ->assertJsonPath('trip_code', $this->entry->code)
+            ->assertJsonPath('history.0.changed_by', $this->supervisor->name)
+            ->assertJsonPath('history.0.source', 'Roster')
+            ->assertJsonPath('history.1.source', 'Import');
+        $this->assertStringContainsString('10:00 AM', $response->json('history.0.changed_at'));
+        $otherTrip = $this->trip->replicate();
+        $otherTrip->save();
+        $this->getJson(route('trips.sheet.entries.assignment-history', [$otherTrip->id, $this->entry->id]))->assertNotFound();
+    }
+    public function test_confirmed_import_moves_conflicting_trip_to_no_assignments_and_records_history(): void
+    {
+        $otherTrip = $this->trip->replicate();
+        $otherTrip->fill(['code' => 'OTHER-TRIP'])->save();
+        $sheet = TripSheet::create(['trip_id' => $otherTrip->id, 'date' => '2026-09-08', 'status' => 'pending']);
+        $otherEntry = TripSheetEntry::create(['trip_sheet_id' => $sheet->id, 'code' => 'OTHER-ENTRY',
+            'service_code' => 'OTHER', 'status' => 'pending', 'driver_profile_id' => $this->freeDriver->id,
+            'departure_time' => '09:00', 'arrival_time' => '11:00', 'vehicle_id' => $this->vehicle->id]);
+        $busyRoster = $this->rosterFor($this->freeDriver, ['shift_start_time' => '09:00', 'shift_end_time' => '11:00',
+            'vehicle_id' => $this->vehicle->id]);
+        $busyRoster->tripSheetEntries()->attach($otherEntry);
+
+        $ready = $this->preview($this->prepare([['08-09-2026', '001', 'Driver Two', '']]));
+        $row = $this->rows($ready)[0];
+        $this->assertSame('ready_update', $row['status']);
+        $this->assertSame('OTHER-ENTRY', $row['conflicts'][0]['trip_code']);
+        $saved = $this->process($ready);
+        $this->assertSame(1, $saved['updated']);
+        $this->assertNull($otherEntry->fresh()->driver_profile_id);
+        $this->assertNull($otherEntry->fresh()->vehicle_id);
+        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $changes = \App\Models\TripAssignmentHistory::orderBy('id')->get();
+        $this->assertCount(2, $changes);
+        $this->assertSame('import', $changes[0]->source);
+        $this->assertSame($changes[0]->transfer_id, $changes[1]->transfer_id);
+    }
+
+    public function test_last_overlapping_import_row_wins_after_confirmation(): void
+    {
+        $other = TripSheetEntry::create(['trip_sheet_id' => $this->entry->trip_sheet_id,
+            'code' => 'SECOND-ENTRY', 'service_code' => '002', 'status' => 'pending',
+            'departure_time' => '09:00', 'arrival_time' => '11:00']);
+        $ready = $this->preview($this->prepare([
+            ['TRP2026#0051-0476', '08-09-2026', '001', 'Driver Two', ''],
+            ['SECOND-ENTRY', '08-09-2026', '002', 'Driver Two', ''],
+        ]));
+        $this->assertSame(['ready_update', 'ready_create'], array_column($this->rows($ready), 'status'));
+        $saved = $this->process($ready);
+        $this->assertSame(1, $saved['updated']);
+        $this->assertSame(1, $saved['created']);
+        $this->assertNull($this->entry->fresh()->driver_profile_id);
+        $this->assertNull($this->entry->fresh()->vehicle_id);
+        $this->assertSame($this->freeDriver->id, (int) $other->fresh()->driver_profile_id);
+    }
+
+    public function test_running_trip_without_roster_is_cleared_but_keeps_running_state(): void
+    {
+        $running = $this->entryOn('2026-09-08', ['code' => 'RUNNING-ENTRY', 'service_code' => 'RUN',
+            'driver_profile_id' => $this->freeDriver->id, 'vehicle_id' => $this->vehicle->id,
+            'actual_start_time' => '09:00', 'status' => 'initial_verification_completed',
+            'departure_time' => '09:00', 'arrival_time' => '11:00']);
+        $ready = $this->preview($this->prepare([['08-09-2026', '001', 'Driver Two', '']]));
+        $this->assertSame('RUNNING-ENTRY', $this->rows($ready)[0]['conflicts'][0]['trip_code']);
+        $saved = $this->process($ready);
+        $this->assertSame(1, $saved['updated']);
+        $this->assertSame('initial_verification_completed', $running->fresh()->status);
+        $this->assertSame('09:00', substr($running->fresh()->actual_start_time, 0, 5));
+        $this->assertNull($running->fresh()->driver_profile_id);
+        $this->assertSame('unassigned', $running->fresh()->rosters->sole()->status);
+    }
+
+    public function test_manual_trip_roster_update_previews_then_confirms_takeover(): void
+    {
+        $other = $this->entryOn('2026-09-08', ['code' => 'MANUAL-BUSY', 'service_code' => 'BUSY',
+            'driver_profile_id' => $this->freeDriver->id, 'departure_time' => '09:00', 'arrival_time' => '11:00']);
+        $busyRoster = $this->rosterFor($this->freeDriver, ['shift_start_time' => '09:00', 'shift_end_time' => '11:00']);
+        $busyRoster->tripSheetEntries()->attach($other);
+        $url = '/trips/'.$this->trip->id.'/update-roster';
+        $payload = ['selected_ids' => [$this->entry->id], 'assignments' => [
+            $this->entry->id => ['driver_profile_id' => $this->freeDriver->id, 'vehicle_id' => $this->vehicle->id],
+        ]];
+        $preview = $this->postJson($url, $payload + ['preview_conflicts' => true])->assertOk();
+        $this->assertSame('MANUAL-BUSY', $preview->json('warnings.'.$this->entry->id.'.conflicts.0.trip_code'));
+        $this->post($url, $payload + ['confirmed_conflicts' => json_encode([
+            $this->entry->id => $preview->json('warnings.'.$this->entry->id.'.confirmation'),
+        ])])->assertRedirect();
+        $this->assertNull($other->fresh()->driver_profile_id);
+        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertSame($this->freeDriver->id, (int) $this->entry->fresh()->driver_profile_id);
+    }
     private Trip $trip;
     private Vehicle $vehicle;
     private array $files = [];
@@ -44,7 +150,6 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         Schema::table('rosters', function (Blueprint $table) {
             $table->unsignedBigInteger('state_id')->nullable();
             $table->unsignedBigInteger('oem_id')->nullable();
-            $table->unsignedBigInteger('trip_assignment_id')->nullable();
             $table->string('reporting_time')->nullable();
         });
     }
@@ -185,7 +290,7 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $rows = [];
         for ($day = 1; $day <= 30; $day++) {
             if ($day !== 8) $this->entryOn(sprintf('2026-09-%02d', $day));
-            $rows[] = [sprintf('%02d-09-2026', $day), '001', 'Driver Two', 'IGNORED'];
+            $rows[] = [sprintf('%02d-09-2026', $day), '001', 'Driver Two', ''];
         }
         $prepared = $this->prepare($rows);
         $this->assertSame(0, $prepared['processed']);
@@ -252,7 +357,7 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $replica->delete();
         $this->entry->update(['vehicle_id' => null]);
         $this->roster->update(['vehicle_id' => null]);
-        $missing = $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', 'BUS01']]));
+        $missing = $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', '']]));
         $this->assertSame(1, $missing['updated']);
         $this->assertNull($this->entry->fresh()->vehicle_id);
         $this->assertSame($this->freeDriver->id, (int) $this->entry->fresh()->driver_profile_id);
@@ -294,16 +399,18 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $this->assertSame(1, $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', '']]))['updated']);
     }
 
-    public function test_conflicts_within_file_are_skipped_and_touching_shifts_are_allowed(): void
+    public function test_conflicts_within_file_use_last_row_and_touching_shifts_are_allowed(): void
     {
         $second = $this->entryOn('2026-09-08', ['service_code' => '002']);
         $state = $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', ''], ['08-09-2026', '002', 'Driver Two', '']]));
-        $this->assertSame(0, $state['updated']);
-        $this->assertSame(2, $this->skipped($state));
-        $this->assertNull($second->fresh()->driver_profile_id);
+        $this->assertSame(1, $state['updated']);
+        $this->assertSame(1, $state['created']);
+        $this->assertSame(0, $this->skipped($state));
+        $this->assertSame($this->freeDriver->id, (int) $second->fresh()->driver_profile_id);
         $second->update(['departure_time' => '16:00', 'arrival_time' => '18:00']);
         $touching = $this->process($this->prepare([['08-09-2026', '002', 'Driver Two', '']]));
-        $this->assertSame(1, $touching['created']);
+        $this->assertSame(0, $touching['created']);
+        $this->assertSame(1, $touching['summary']['unchanged']);
     }
 
     public function test_locked_states_and_wrong_depot_vehicle_are_skipped(): void
@@ -422,12 +529,12 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
     {
         $busyDriver = $this->driver();
         $busy = $this->rosterFor($busyDriver, ['vehicle_id' => $this->vehicle->id]);
-        $state = $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', '']]));
-        $this->assertSame(1, $this->skipped($state));
-        $this->assertStringContainsString('vehicle has an overlapping duty', $state['reasons'][0]);
-        $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
-        $busy->update(['status' => 'completed']);
-        $this->assertSame(1, $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', '']]))['updated']);
+        $ready = $this->preview($this->prepare([['08-09-2026', '001', 'Driver Two', '']]));
+        $this->assertSame('ready_update', $this->rows($ready)[0]['status']);
+        $this->assertCount(1, $this->rows($ready)[0]['conflicts']);
+        $state = $this->process($ready);
+        $this->assertSame(1, $state['updated']);
+        $this->assertSame('unassigned', $busy->fresh()->status);
     }
 
     public function test_wrong_depot_driver_and_auto_marked_leave_are_skipped(): void
@@ -573,23 +680,23 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $this->assertSame('preview', $first['phase']);
         $this->postJson($this->endpoint(), ['step' => 'confirm', 'token' => $prepared['token'], 'confirmed' => true])->assertStatus(409);
         $ready = $this->preview($first + ['token' => $prepared['token']]);
-        $this->assertSame(2, $ready['summary']['issue']);
-        $this->assertSame(24, $ready['summary']['eligible']);
+        $this->assertSame(0, $ready['summary']['issue']);
+        $this->assertSame(26, $ready['summary']['eligible']);
         $pageOne = $this->postJson($this->endpoint(), ['step' => 'rows', 'token' => $ready['token'], 'page' => 1])->assertOk()->json();
         $pageTwo = $this->postJson($this->endpoint(), ['step' => 'rows', 'token' => $ready['token'], 'page' => 2])->assertOk()->json();
         $this->assertCount(25, $pageOne['rows']);
         $this->assertCount(1, $pageTwo['rows']);
-        $this->assertSame('issue', $pageOne['rows'][0]['status']);
+        $this->assertSame('ready_update', $pageOne['rows'][0]['status']);
         $this->assertStringContainsString('row 27', $pageOne['rows'][0]['reason']);
-        $this->assertStringContainsString('service LAST on 08-09-2026', $pageOne['rows'][0]['reason']);
+        $this->assertStringContainsString('later row takes priority', $pageOne['rows'][0]['reason']);
         $this->assertStringContainsString('row 2', $pageTwo['rows'][0]['reason']);
         $this->assertSame($last->code, $pageOne['rows'][0]['conflicts'][0]['trip_code']);
         $this->assertSame('upload', $pageOne['rows'][0]['conflicts'][0]['source']);
         $saved = $this->process($this->process($ready));
-        $this->assertSame(24, $saved['created']);
-        $this->assertSame(2, $saved['skipped']);
-        $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
-        $this->assertNull($last->fresh()->driver_profile_id);
+        $this->assertSame(25, $saved['created']);
+        $this->assertSame(0, $saved['skipped']);
+        $this->assertNull($this->entry->fresh()->driver_profile_id);
+        $this->assertSame($this->freeDriver->id, (int) $last->fresh()->driver_profile_id);
     }
 
     public function test_discard_invalidates_preview_and_new_upload_requires_its_own_confirmation(): void
@@ -614,7 +721,7 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $saved = $this->process($ready);
         $this->assertSame(1, $saved['skipped']);
         $this->assertSame(0, $saved['updated']);
-        $this->assertStringContainsString('service BUSY (Trip Code '.$busy->code.') on 08-09-2026', $saved['reasons'][0]);
+        $this->assertStringContainsString('New conflicting trips appeared after preview', $saved['reasons'][0]);
         $this->assertSame($busy->code, $this->rows($saved)[0]['conflicts'][0]['trip_code']);
         $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
     }
@@ -726,7 +833,7 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
     public function test_creates_driver_only_roster_without_vehicle_or_oem_after_confirmation(): void
     {
         $entry = $this->entryOn('2026-09-09', ['vehicle_id' => null]);
-        $ready = $this->preview($this->prepare([[$entry->code, '09-09-2026', '001', 'Driver Two', 'BUS01']]));
+        $ready = $this->preview($this->prepare([[$entry->code, '09-09-2026', '001', 'Driver Two', '']]));
         $row = $this->rows($ready)[0];
         $this->assertSame('ready_create', $row['status']);
         $this->assertSame('Not assigned', $row['vehicle']);
@@ -780,8 +887,8 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $leave->update(['status' => 'Cancelled']);
         $busy = $this->rosterFor($this->freeDriver);
         $conflict = $this->preview($this->prepare($input));
-        $this->assertSame('issue', $this->rows($conflict)[0]['status']);
-        $this->assertStringContainsString('overlapping duty', $this->rows($conflict)[0]['reason']);
+        $this->assertSame('ready_update', $this->rows($conflict)[0]['status']);
+        $this->assertCount(1, $this->rows($conflict)[0]['conflicts']);
         $busy->update(['status' => 'completed']);
         $ready = $this->preview($this->prepare($input));
         $this->assertSame('ready_update', $this->rows($ready)[0]['status']);
@@ -891,11 +998,13 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $this->rosterFor($this->freeDriver, ['shift_start_time' => '09:00', 'shift_end_time' => '11:00'])->tripSheetEntries()->attach($otherEntry);
         $ready = $this->preview($this->prepare([['TRP2026#0051-0476', '08-09-2026', '001', 'Driver Two', '']]));
         $row = $this->rows($ready)[0];
-        $this->assertSame('issue', $row['status']);
-        $this->assertSame(0, $ready['summary']['eligible']);
+        $this->assertSame('ready_update', $row['status']);
+        $this->assertSame(1, $ready['summary']['eligible']);
         $this->assertCount(1, $row['conflicts']);
-        $this->assertSame(['trip_code' => 'TRP2026#0099-0007', 'parent_trip_code' => 'TRP2026#0099', 'service_code' => 'ED77',
-            'date' => '08-09-2026', 'start_time' => '09:00', 'end_time' => '11:00', 'status' => 'assigned', 'source' => 'roster', 'resource' => 'driver'], $row['conflicts'][0]);
+        $this->assertSame('TRP2026#0099-0007', $row['conflicts'][0]['trip_code']);
+        $this->assertSame('ED77', $row['conflicts'][0]['service_code']);
+        $this->assertSame('08-09-2026', $row['conflicts'][0]['date']);
+        $this->assertSame('09:00', $row['conflicts'][0]['start_time']);
         $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
     }
 
@@ -905,12 +1014,10 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
             'driver_profile_id' => $this->freeDriver->id, 'actual_start_time' => '23:00', 'departure_time' => '22:00', 'arrival_time' => '09:00']);
         $ready = $this->preview($this->prepare([['TRP2026#0051-0476', '08-09-2026', '001', 'Driver Two', '']]));
         $row = $this->rows($ready)[0];
-        $this->assertSame('issue', $row['status']);
+        $this->assertSame('ready_update', $row['status']);
         $this->assertSame('RUNNING-OTHER', $row['conflicts'][0]['trip_code']);
-        $this->assertSame('running_trip', $row['conflicts'][0]['source']);
-        $this->assertSame('in_progress', $row['conflicts'][0]['status']);
         $this->assertSame('07-09-2026', $row['conflicts'][0]['date']);
-        $this->assertSame('23:00', $row['conflicts'][0]['start_time']);
+        $this->assertSame('22:00', $row['conflicts'][0]['start_time']);
         $running->update(['actual_reach_time' => '07:00', 'status' => 'verification_completed', 'is_final_verified' => true]);
         $ready = $this->preview($this->prepare([['TRP2026#0051-0476', '08-09-2026', '001', 'Driver Two', '']]));
         $this->assertSame('ready_update', $this->rows($ready)[0]['status']);
