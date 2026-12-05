@@ -27,6 +27,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'district_id',
     'location_id',
     'bank_account_number',
+    'bank_name', 'bank_branch', 'gender', 'marital_status', 'spouse_name',
+    'educational_qualification', 'identification_mark', 'blood_group', 'exit_date',
     'ifsc_code',
     'basic',
     'vda',
@@ -59,6 +61,7 @@ class StaffProfile extends Model
         return [
             'date_of_birth' => 'date',
             'date_of_joining' => 'date',
+            'exit_date' => 'date',
             'designation_id' => 'integer',
             'reporting_to' => 'integer',
             'depot_id' => 'integer',

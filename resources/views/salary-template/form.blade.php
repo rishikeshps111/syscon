@@ -239,6 +239,10 @@
                     <h5 class="title-w-sec">Salary Components</h5>
                     @error('components')
                     <div class="text-danger mb-2">{{ $message }}</div>@enderror
+                    <div class="d-flex gap-2 align-items-center mb-3">
+                        <select id="availableComponent" class="form-select shadow-none" aria-label="Component to add" style="max-width:360px"></select>
+                        <button type="button" id="addComponent" class="btn btn-outline-primary">Add component</button>
+                    </div>
                     <div class="row" id="componentRows">
                         <div class="col-12">
                             <div class="alert alert-info">Select a role and designation to load salary components.</div>
@@ -260,6 +264,17 @@
                 $('.select2').select2({ width: '100%', allowClear: true });
                 var templateId = @json($record->id ?? null);
                 var allDesignationOptions = $('#designation_id option').clone();
+                var availableComponents = [];
+                function escapeHtml(value) { return $('<div>').text(value).html(); }
+                function refreshAvailable() {
+                    var selected = $('#componentRows .salary-template-component').map(function () { return Number($(this).data('id')); }).get();
+                    var options = availableComponents.filter(function (component) { return !selected.includes(component.id); });
+                    $('#availableComponent').empty().append('<option value="">--- Select component ---</option>');
+                    options.forEach(function (component) {
+                        $('<option>').val(component.id).text(component.name + ' (' + component.type + ')').appendTo('#availableComponent');
+                    });
+                    $('#addComponent').prop('disabled', !options.length);
+                }
 
                 function roleName() {
                     return $('#role_id option:selected').data('role-name') || '';
@@ -296,30 +311,43 @@
                         designation_id: designationId,
                         template_id: templateId
                     }).done(function (components) {
+                        availableComponents = components;
                         if (!components.length) {
                             $('#componentRows').html('<div class="col-12"><div class="alert alert-warning">No salary components are assigned to this role and designation.</div></div>');
+                            refreshAvailable();
                             return;
                         }
                         var html = components.filter(function (component) {
                             return !templateId || component.selected;
                         }).map(componentRow).join('');
                         $('#componentRows').html(html || '<div class="col-12"><div class="alert alert-warning">All loaded components have been removed.</div></div>');
+                        refreshAvailable();
                     }).fail(function () {
                         $('#componentRows').html('<div class="col-12"><div class="alert alert-danger">Unable to load salary components.</div></div>');
                     });
                 }
                 function componentRow(component) {
-                    return `<div class="col-lg-4 mb-3 salary-template-component">
+                    return `<div class="col-lg-4 mb-3 salary-template-component" data-id="${component.id}">
                             <div class="border rounded p-3 h-100">
                                 <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <label class="mb-0">${component.name} <small class="text-muted">(${component.type})</small></label>
+                                    <label class="mb-0">${escapeHtml(component.name)} <small class="text-muted">(${escapeHtml(component.type)})</small></label>
                                     <button type="button" class="btn btn-sm btn-outline-danger remove-component" title="Remove"><i class="fa-solid fa-xmark"></i></button>
                                 </div>
                                 <input type="number" min="0" step="0.01" class="form-control shadow-none" name="components[${component.id}]" value="${component.amount}" required>
                             </div>
                         </div>`;
                 }
-                $(document).on('click', '.remove-component', function () { $(this).closest('.salary-template-component').remove(); });
+                $(document).on('click', '.remove-component', function () {
+                    $(this).closest('.salary-template-component').remove();
+                    refreshAvailable();
+                });
+                $('#addComponent').on('click', function () {
+                    var component = availableComponents.find(function (item) { return item.id === Number($('#availableComponent').val()); });
+                    if (!component) return;
+                    if (!$('#componentRows .salary-template-component').length) $('#componentRows').empty();
+                    $('#componentRows').append(componentRow(component));
+                    refreshAvailable();
+                });
                 $('#role_id').on('change', function () { templateId = null; toggleDesignation(); });
                 $('#designation_id').on('change', function () {
                     templateId = null;

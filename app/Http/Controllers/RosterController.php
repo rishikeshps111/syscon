@@ -298,7 +298,7 @@ class RosterController extends Controller implements HasMiddleware
                 fn ($conflict) => ! $roster->tripSheetEntries()->whereKey($conflict['trip_sheet_entry_id'])->exists()));
             $transfer->requireConfirmation($conflicts, $validated['confirmation'] ?? null);
             $transferId = (string) \Illuminate\Support\Str::uuid();
-            $transfer->displace($conflicts, auth()->user(), 'roster', $transferId);
+            $transfer->displace($conflicts, auth()->user(), 'roster', $transferId, 'driver');
             $oldDriver = $roster->driver_profile_id;
             $oldVehicle = $roster->vehicle_id;
             $roster->update(['driver_profile_id' => $validated['driver_profile_id'], 'updated_by' => auth()->id()]);

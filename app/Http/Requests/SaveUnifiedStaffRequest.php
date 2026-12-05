@@ -6,6 +6,7 @@ use App\Models\HousekeepingProfile;
 use App\Models\StaffProfile;
 use App\Models\User;
 use App\Support\StaffReportingManagers;
+use App\Support\PeopleProfileDetails;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -23,6 +24,7 @@ class SaveUnifiedStaffRequest extends FormRequest
         $this->merge([
             'email' => $this->filled('email') ? $this->input('email') : null,
             'reporting_to' => $this->filled('reporting_to') ? $this->input('reporting_to') : null,
+            'spouse_name' => $this->input('marital_status') === 'married' ? $this->input('spouse_name') : null,
         ]);
     }
 
@@ -93,6 +95,6 @@ class SaveUnifiedStaffRequest extends FormRequest
             'salary_components' => ['nullable', 'array'],
             'salary_components.*' => ['nullable', 'numeric', 'min:0'],
             'is_active' => ['required', 'boolean'],
-        ];
+        ] + PeopleProfileDetails::rules('date_of_joining');
     }
 }

@@ -10,7 +10,7 @@ class SalaryComponentExport implements FromCollection, WithHeadings
 {
     public function __construct(private $query = null)
     {
-        $this->query = $query ?: SalaryComponent::with(['assignments.role', 'assignments.designation']);
+        $this->query = $query ?: SalaryComponent::query();
     }
 
     public function collection()
@@ -18,7 +18,6 @@ class SalaryComponentExport implements FromCollection, WithHeadings
         return $this->query->get()->map(function (SalaryComponent $component) {
             return [
                 'Code' => $component->code,
-                'Roles' => $this->assignmentLabel($component),
                 'Component Name' => $component->component_name,
                 'Type' => ucfirst($component->type),
                 'Applicable' => $component->is_applicable ? 'Yes' : 'No',
@@ -35,7 +34,6 @@ class SalaryComponentExport implements FromCollection, WithHeadings
     {
         return [
             'Code',
-            'Roles',
             'Component Name',
             'Type',
             'Applicable',
@@ -47,20 +45,4 @@ class SalaryComponentExport implements FromCollection, WithHeadings
         ];
     }
 
-    private function assignmentLabel(SalaryComponent $component): string
-    {
-        return $component->assignments
-            ->groupBy(fn ($assignment) => $assignment->role?->name ?? 'Role')
-            ->map(function ($assignments, string $roleName) {
-                $designations = $assignments
-                    ->pluck('designation.name')
-                    ->filter()
-                    ->values();
-
-                return $designations->isEmpty()
-                    ? $roleName
-                    : $roleName . ' (' . $designations->implode(', ') . ')';
-            })
-            ->implode(', ');
-    }
 }

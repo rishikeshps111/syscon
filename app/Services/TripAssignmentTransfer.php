@@ -87,18 +87,22 @@ class TripAssignmentTransfer
     }
 
     /** Call inside the transaction, after locking and rechecking conflicts. */
-    public function displace(array $conflicts, User $actor, string $source, string $transferId): void
+    public function displace(array $conflicts, User $actor, string $source, string $transferId, string $resource = 'both'): void
     {
+        $clearDriver = $resource !== 'vehicle';
+        $clearVehicle = $resource !== 'driver';
         foreach ($conflicts as $conflict) {
             if ($conflict['trip_sheet_entry_id'] === null) {
                 $roster = Roster::query()->lockForUpdate()->findOrFail($conflict['roster_id']);
                 $oldDriver = $roster->driver_profile_id;
                 $oldVehicle = $roster->vehicle_id;
-                $roster->update(['driver_profile_id' => null, 'vehicle_id' => null, 'trip_assignment_id' => null,
-                    'inherit_trip_assignment' => false, 'status' => 'unassigned', 'updated_by' => $actor->id]);
-                DB::afterCommit(function () use ($roster, $oldDriver, $oldVehicle): void {
+                $newDriver = $clearDriver ? null : $oldDriver;
+                $newVehicle = $clearVehicle ? null : $oldVehicle;
+                $roster->update(['driver_profile_id' => $newDriver, 'vehicle_id' => $newVehicle, 'trip_assignment_id' => null,
+                    'inherit_trip_assignment' => false, 'status' => ($newDriver || $newVehicle) ? 'assigned' : 'unassigned', 'updated_by' => $actor->id]);
+                DB::afterCommit(function () use ($roster, $oldDriver, $oldVehicle, $clearDriver, $clearVehicle): void {
                     try {
-                        app(RosterReassignmentNotifier::class)->send($roster->fresh(), (bool) $oldDriver, (bool) $oldVehicle, $oldDriver);
+                        app(RosterReassignmentNotifier::class)->send($roster->fresh(), $clearDriver && (bool) $oldDriver, $clearVehicle && (bool) $oldVehicle, $oldDriver);
                     } catch (\Throwable $exception) { report($exception); }
                 });
                 continue;
@@ -109,20 +113,22 @@ class TripAssignmentTransfer
             }
             $oldDriver = $entry->driver_profile_id;
             $oldVehicle = $entry->vehicle_id;
+            $newDriver = $clearDriver ? null : $oldDriver;
+            $newVehicle = $clearVehicle ? null : $oldVehicle;
             $linkedRosters = $entry->rosters()->lockForUpdate()->get();
             foreach ($linkedRosters as $roster) {
                 if ($roster->tripSheetEntries()->count() > 1) {
                     $roster->tripSheetEntries()->detach($entry->id);
                     $replacement = $roster->replicate(['code', 'created_by', 'updated_by']);
-                    $replacement->fill(['driver_profile_id' => null, 'vehicle_id' => null, 'trip_assignment_id' => null,
-                        'inherit_trip_assignment' => false, 'status' => 'unassigned', 'created_by' => $actor->id, 'updated_by' => $actor->id]);
+                    $replacement->fill(['driver_profile_id' => $newDriver, 'vehicle_id' => $newVehicle, 'trip_assignment_id' => null,
+                        'inherit_trip_assignment' => false, 'status' => ($newDriver || $newVehicle) ? 'assigned' : 'unassigned', 'created_by' => $actor->id, 'updated_by' => $actor->id]);
                     $replacement->save();
                     $replacement->update(['code' => generate_code(Roster::PREFIX_MODULE, $replacement->id, 4, 'RST')]);
                     $replacement->tripSheetEntries()->attach($entry->id);
                     $roster = $replacement;
                 } else {
-                    $roster->update(['driver_profile_id' => null, 'vehicle_id' => null, 'trip_assignment_id' => null,
-                        'inherit_trip_assignment' => false, 'status' => 'unassigned', 'updated_by' => $actor->id]);
+                    $roster->update(['driver_profile_id' => $newDriver, 'vehicle_id' => $newVehicle, 'trip_assignment_id' => null,
+                        'inherit_trip_assignment' => false, 'status' => ($newDriver || $newVehicle) ? 'assigned' : 'unassigned', 'updated_by' => $actor->id]);
                 }
                 $rosterId = $roster->id;
             }
@@ -133,24 +139,26 @@ class TripAssignmentTransfer
                     'state_id' => $trip->state_id, 'depot_id' => $trip->depot_id, 'oem_id' => null,
                     'duty_date' => $entry->sheet->date, 'shift_type' => $hour >= 5 && $hour < 12 ? 'morning' : ($hour >= 12 && $hour < 20 ? 'evening' : 'night'),
                     'shift_start_time' => $entry->departure_time, 'shift_end_time' => $entry->arrival_time,
-                    'driver_profile_id' => null, 'vehicle_id' => null, 'trip_assignment_id' => null,
-                    'inherit_trip_assignment' => false, 'status' => 'unassigned',
+                    'driver_profile_id' => $newDriver, 'vehicle_id' => $newVehicle, 'trip_assignment_id' => null,
+                    'inherit_trip_assignment' => false, 'status' => ($newDriver || $newVehicle) ? 'assigned' : 'unassigned',
                     'created_by' => $actor->id, 'updated_by' => $actor->id,
                 ]);
                 $roster->update(['code' => generate_code(Roster::PREFIX_MODULE, $roster->id, 4, 'RST')]);
                 $roster->tripSheetEntries()->attach($entry->id);
                 $rosterId = $roster->id;
             }
-            $entry->update(['driver_profile_id' => null, 'vehicle_id' => null,
-                'is_driver_verified' => false, 'driver_verified_by' => null, 'driver_verified_at' => null,
-                'is_vehicle_verified' => false, 'vehicle_verified_by' => null, 'vehicle_verified_at' => null]);
+            $entry->update(array_merge(
+                ['driver_profile_id' => $newDriver, 'vehicle_id' => $newVehicle],
+                $clearDriver ? ['is_driver_verified' => false, 'driver_verified_by' => null, 'driver_verified_at' => null] : [],
+                $clearVehicle ? ['is_vehicle_verified' => false, 'vehicle_verified_by' => null, 'vehicle_verified_at' => null] : [],
+            ));
             $this->record($entry, $rosterId ?? null, $actor, $source, $transferId, $oldDriver, $oldVehicle);
             if (isset($rosterId)) {
                 $notifyRosterId = $rosterId;
-                DB::afterCommit(function () use ($notifyRosterId, $oldDriver, $oldVehicle): void {
+                DB::afterCommit(function () use ($notifyRosterId, $oldDriver, $oldVehicle, $clearDriver, $clearVehicle): void {
                     try {
                         $roster = Roster::find($notifyRosterId);
-                        if ($roster) app(RosterReassignmentNotifier::class)->send($roster, (bool) $oldDriver, (bool) $oldVehicle, $oldDriver);
+                        if ($roster) app(RosterReassignmentNotifier::class)->send($roster, $clearDriver && (bool) $oldDriver, $clearVehicle && (bool) $oldVehicle, $oldDriver);
                     } catch (\Throwable $exception) {
                         report($exception);
                     }

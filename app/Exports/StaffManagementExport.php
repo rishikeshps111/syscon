@@ -3,16 +3,15 @@
 namespace App\Exports;
 
 use App\Models\User;
+use App\Support\PeopleImportColumns;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 
 class StaffManagementExport implements FromCollection, WithHeadings
 {
-    protected $query;
-
-    public function __construct($query = null)
+    public function __construct(private $query = null)
     {
-        $this->query = $query ?: User::role(['Staff', 'Housekeeping', 'Controller', 'Supervisor'])->with([
+        $this->query ??= User::role(['Staff', 'Housekeeping', 'Controller', 'Supervisor'])->with([
             'roles', 'staffProfile.depot', 'staffProfile.designation', 'staffProfile.state', 'staffProfile.district', 'staffProfile.location',
             'housekeepingProfile.depot', 'housekeepingProfile.designation', 'housekeepingProfile.state', 'housekeepingProfile.district', 'housekeepingProfile.location',
             'controllerProfile.depot', 'controllerProfile.designation', 'controllerProfile.state', 'controllerProfile.district', 'controllerProfile.location',
@@ -22,7 +21,7 @@ class StaffManagementExport implements FromCollection, WithHeadings
 
     public function collection()
     {
-        return $this->query->get()->values()->map(function ($user, int $index) {
+        return $this->query->get()->map(function ($user) {
             $role = collect(['Staff', 'Housekeeping', 'Controller', 'Supervisor'])
                 ->first(fn (string $role) => $user->hasRole($role)) ?: 'Staff';
             $profile = match ($role) {
@@ -31,63 +30,46 @@ class StaffManagementExport implements FromCollection, WithHeadings
                 'Supervisor' => $user->supervisorProfile,
                 default => $user->staffProfile,
             };
-
-            return [
-                'SL No' => $index + 1,
-                'Code' => $user->code,
-                'Ref Code' => $user->ref_code,
-                'Name' => $user->name,
-                'Email' => $user->email,
-                'Phone' => trim(($user->country_code ?? '') . ' ' . ($user->phone ?? '')),
-                'Role' => $role,
-                'Designation' => $profile?->designation?->name,
-                'Depot' => $profile?->depot?->name,
-                'Employment Type' => $profile?->employment_type_label,
-                'Status' => $user->is_active ? 'Active' : 'Inactive',
-                'Father Name' => $profile?->father_name,
-                'Date of Birth' => $profile?->date_of_birth?->format('Y-m-d'),
-                'Aadhaar Number' => $profile?->aadhaar_number,
-                'PAN Number' => $profile?->pan_number,
-                'Date of Joining' => ($role === 'Housekeeping' ? $profile?->joining_date : $profile?->date_of_joining)?->format('Y-m-d'),
-                'UAN' => $profile?->uan,
-                'ESIC / WC' => $profile?->esic_wc,
-                'Country' => $profile?->country,
-                'State' => $profile?->state?->name,
-                'District' => $profile?->district?->name,
-                'Location' => $profile?->location?->name,
-                'Account Number' => $role === 'Housekeeping' ? $profile?->account_number : $profile?->bank_account_number,
-                'IFSC Code' => $profile?->ifsc_code,
+            $values = [
+                'ref_code' => $user->ref_code,
+                'name' => $user->name,
+                'email' => $user->email,
+                'phone' => $user->full_phone,
+                'role' => $role,
+                'designation' => $profile?->designation?->name,
+                'depot' => $profile?->depot?->name,
+                'employment_type' => $profile?->employment_type,
+                'status' => $user->is_active ? 'Active' : 'Inactive',
+                'father_name' => $profile?->father_name,
+                'date_of_birth' => $profile?->date_of_birth?->format('d-m-Y'),
+                'aadhaar_number' => $profile?->aadhaar_number,
+                'pan_number' => $profile?->pan_number,
+                'date_of_joining' => ($role === 'Housekeeping' ? $profile?->joining_date : $profile?->date_of_joining)?->format('d-m-Y'),
+                'uan' => $profile?->uan,
+                'esic_wc' => $profile?->esic_wc,
+                'country' => $profile?->country,
+                'state' => $profile?->state?->name,
+                'district' => $profile?->district?->name,
+                'location' => $profile?->location?->name,
+                'account_number' => $role === 'Housekeeping' ? $profile?->account_number : $profile?->bank_account_number,
+                'ifsc_code' => $profile?->ifsc_code,
+                'bank_name' => $profile?->bank_name,
+                'bank_branch' => $profile?->bank_branch,
+                'gender' => $profile?->gender,
+                'marital_status' => $profile?->marital_status,
+                'spouse_name' => $profile?->spouse_name,
+                'educational_qualification' => $profile?->educational_qualification,
+                'identification_mark' => $profile?->identification_mark,
+                'blood_group' => $profile?->blood_group,
+                'exit_date' => $profile?->exit_date?->format('d-m-Y'),
             ];
+
+            return array_map(fn ($column) => $values[$column] ?? null, PeopleImportColumns::STAFF);
         });
     }
 
     public function headings(): array
     {
-        return [
-            'SL No',
-            'Code',
-            'Ref Code',
-            'Name',
-            'Email',
-            'Phone',
-            'Role',
-            'Designation',
-            'Depot',
-            'Employment Type',
-            'Status',
-            'Father Name',
-            'Date of Birth',
-            'Aadhaar Number',
-            'PAN Number',
-            'Date of Joining',
-            'UAN',
-            'ESIC / WC',
-            'Country',
-            'State',
-            'District',
-            'Location',
-            'Account Number',
-            'IFSC Code',
-        ];
+        return PeopleImportColumns::STAFF_HEADINGS;
     }
 }

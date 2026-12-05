@@ -418,7 +418,7 @@ class DriverManagementController extends Controller implements HasMiddleware
             'issue_date',
             'expiry_date',
             'badge_number',
-            'badge_expiry_date',
+            'badge_issue_date',
             'employment_type',
             'joining_date',
             'uan',
@@ -432,6 +432,9 @@ class DriverManagementController extends Controller implements HasMiddleware
             'emergency_country_code',
             'emergency_contact_no',
             'medical_fitness_expiry',
+            'medical_fitness_date',
+            'bank_name', 'bank_branch', 'gender', 'marital_status', 'spouse_name',
+            'educational_qualification', 'identification_mark', 'blood_group', 'exit_date',
             'police_verification_status',
             'verification_status',
         ])->merge([
@@ -543,7 +546,7 @@ class DriverManagementController extends Controller implements HasMiddleware
             'Issue Date' => $date($profile?->issue_date),
             'Expiry Date' => $date($profile?->expiry_date),
             'Badge Number' => $profile?->badge_number ?: '-',
-            'Badge Expiry' => $date($profile?->badge_expiry_date),
+            'Badge Issue Date' => $date($profile?->badge_issue_date),
         ], 170);
 
         $this->pdfSection($content, 'Employment Details', 40, 235, 250, [
@@ -559,6 +562,16 @@ class DriverManagementController extends Controller implements HasMiddleware
             'Emergency Name' => $profile?->emergency_contact_name ?: '-',
             'Emergency No' => $emergencyPhone,
             'Medical Expiry' => $date($profile?->medical_fitness_expiry),
+            'Medical Fitness Date' => $date($profile?->medical_fitness_date),
+            'Bank Name' => $profile?->bank_name ?: '-',
+            'Bank Branch' => $profile?->bank_branch ?: '-',
+            'Gender' => $profile?->gender ?: '-',
+            'Marital Status' => $profile?->marital_status ?: '-',
+            'Spouse Name' => $profile?->spouse_name ?: '-',
+            'Educational Qualification' => $profile?->educational_qualification ?: '-',
+            'Identification Mark' => $profile?->identification_mark ?: '-',
+            'Blood Group' => $profile?->blood_group ?: '-',
+            'Exit Date' => $date($profile?->exit_date),
             'Account Number' => $profile?->account_number ?: '-',
             'IFSC Code' => $profile?->ifsc_code ?: '-',
         ], 155);

@@ -118,10 +118,6 @@ class SalaryTemplateController extends Controller implements HasMiddleware
         }
 
         $components = SalaryComponent::query()
-            ->whereHas('assignments', function ($query) use ($role, $data) {
-                $query->where('role_id', $role->id);
-                $query->where('designation_id', $data['designation_id'] ?? 0);
-            })
             ->orderByRaw("CASE type WHEN 'earning' THEN 1 ELSE 2 END")
             ->orderBy('component_name')
             ->get(['id', 'component_name', 'type']);

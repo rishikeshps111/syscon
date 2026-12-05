@@ -519,6 +519,8 @@ class StaffManagementController extends Controller implements HasMiddleware
             'location_id',
             'bank_account_number',
             'ifsc_code',
+            'bank_name', 'bank_branch', 'gender', 'marital_status', 'spouse_name',
+            'educational_qualification', 'identification_mark', 'blood_group', 'exit_date',
         ])->merge([
             'basic' => $salaryData['basic'],
             'vda' => $salaryData['vda'],
@@ -551,6 +553,8 @@ class StaffManagementController extends Controller implements HasMiddleware
             'location_id',
             'bank_account_number',
             'ifsc_code',
+            'bank_name', 'bank_branch', 'gender', 'marital_status', 'spouse_name',
+            'educational_qualification', 'identification_mark', 'blood_group', 'exit_date',
         ])->merge(collect($salary)->only([
             'basic',
             'vda',
@@ -587,6 +591,7 @@ class StaffManagementController extends Controller implements HasMiddleware
             ])->all();
             $housekeeping['joining_date'] = $data['date_of_joining'];
             $housekeeping['account_number'] = $data['bank_account_number'];
+            $housekeeping = array_merge($housekeeping, collect($data)->only(\App\Support\PeopleProfileDetails::FIELDS)->all());
             $housekeeping['salary'] = $salary['salary'];
             $user->housekeepingProfile()->updateOrCreate(['user_id' => $user->id], $housekeeping);
             $user->housekeepingProfile->forceFill(['designation_id' => $data['designation_id']])->save();
@@ -741,6 +746,8 @@ class StaffManagementController extends Controller implements HasMiddleware
 
         $this->pdfSection($content, 'Bank Details', 305, 300, 250, [
             'Account Number' => $profile?->bank_account_number ?: '-',
+            'Bank Name' => $profile?->bank_name ?: '-',
+            'Bank Branch' => $profile?->bank_branch ?: '-',
             'IFSC Code' => $profile?->ifsc_code ?: '-',
         ]);
 

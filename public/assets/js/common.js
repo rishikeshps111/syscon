@@ -10,7 +10,7 @@ function showToast(icon, message) {
     });
 }
 
-async function confirmAssignmentTransfer(conflicts) {
+async function confirmAssignmentTransfer(conflicts, resource = 'both') {
     const lines = conflicts.map(item => [
         item.trip_code || 'Trip',
         [item.date, [item.start_time, item.end_time].filter(Boolean).join('–')].filter(Boolean).join(' '),
@@ -18,9 +18,9 @@ async function confirmAssignmentTransfer(conflicts) {
     ].filter(Boolean).join(' · '));
 
     const result = await Swal.fire({
-        title: 'Reassign driver and bus?',
+        title: resource === 'driver' ? 'Reassign driver?' : 'Reassign driver and bus?',
         icon: 'warning',
-        text: `These trips will lose both driver and bus assignments:\n\n${lines.join('\n')}\n\nContinue?`,
+        text: `These trips will lose ${resource === 'driver' ? 'their driver assignment' : 'both driver and bus assignments'}:\n\n${lines.join('\n')}\n\nContinue?`,
         showCancelButton: true,
         confirmButtonText: 'Yes, reassign',
         cancelButtonText: 'Cancel',

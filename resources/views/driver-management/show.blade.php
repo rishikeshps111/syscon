@@ -111,8 +111,8 @@
                                     </li>
                                     <li><label>Badge Number :</label> <span>{{ $profile?->badge_number ?: '-' }}</span>
                                     </li>
-                                    <li><label>Badge Expiry :</label>
-                                        <span>{{ $date($profile?->badge_expiry_date) }}</span></li>
+                                    <li><label>Badge Issue Date :</label>
+                                        <span>{{ $date($profile?->badge_issue_date) }}</span></li>
                                 </ul>
                             </div>
                         </div>

@@ -172,10 +172,10 @@
                             <div class="tab-pane fade" id="drv2" role="tabpanel">
                                 <div class="row">
                                     <div class="col-lg-4 o-f-inp mb-3">
-                                        <label for="date_of_birth">Date of Birth</label>
+                                        <label for="date_of_birth">Date of Birth <span class="text-danger">*</span></label>
                                         <input type="date" id="date_of_birth" name="date_of_birth"
                                             class="form-control shadow-none @error('date_of_birth') is-invalid @enderror"
-                                            value="{{ old('date_of_birth', $profile?->date_of_birth?->format('Y-m-d')) }}">
+                                            value="{{ old('date_of_birth', $profile?->date_of_birth?->format('Y-m-d')) }}" required>
                                         @error('date_of_birth')
                                             <span class="text-danger">{{ $message }}</span>
                                         @enderror
@@ -265,6 +265,56 @@
                                             <span class="text-danger">{{ $message }}</span>
                                         @enderror
                                     </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="gender">Gender <span class="text-danger">*</span></label>
+                                        <select id="gender" name="gender" class="form-select shadow-none" required>
+                                            <option value="">--- Select ---</option>
+                                            @foreach (['male' => 'Male', 'female' => 'Female', 'other' => 'Other'] as $key => $label)
+                                                <option value="{{ $key }}" @selected(old('gender', $profile?->gender) === $key)>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                        @error('gender') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="marital_status">Marital Status <span class="text-danger">*</span></label>
+                                        <select id="marital_status" name="marital_status" class="form-select shadow-none" required>
+                                            <option value="">--- Select ---</option>
+                                            @foreach (['single' => 'Single', 'married' => 'Married', 'divorced' => 'Divorced', 'widowed' => 'Widowed'] as $key => $label)
+                                                <option value="{{ $key }}" @selected(old('marital_status', $profile?->marital_status) === $key)>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                        @error('marital_status') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="spouse_name">Spouse Name <span class="text-danger spouse-required">*</span></label>
+                                        <input id="spouse_name" name="spouse_name" class="form-control shadow-none" value="{{ old('spouse_name', $profile?->spouse_name) }}">
+                                        @error('spouse_name') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="educational_qualification">Educational Qualification</label>
+                                        <input id="educational_qualification" name="educational_qualification" class="form-control shadow-none" value="{{ old('educational_qualification', $profile?->educational_qualification) }}">
+                                        @error('educational_qualification') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="identification_mark">Identification Mark <span class="text-danger">*</span></label>
+                                        <input id="identification_mark" name="identification_mark" class="form-control shadow-none" value="{{ old('identification_mark', $profile?->identification_mark) }}" required>
+                                        @error('identification_mark') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="blood_group">Blood Group</label>
+                                        <select id="blood_group" name="blood_group" class="form-select shadow-none">
+                                            <option value="">--- Select ---</option>
+                                            @foreach (['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as $group)
+                                                <option value="{{ $group }}" @selected(old('blood_group', $profile?->blood_group) === $group)>{{ $group }}</option>
+                                            @endforeach
+                                        </select>
+                                        @error('blood_group') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="exit_date">Exit Date</label>
+                                        <input type="date" id="exit_date" name="exit_date" class="form-control shadow-none" value="{{ old('exit_date', $profile?->exit_date?->format('Y-m-d')) }}">
+                                        @error('exit_date') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
                                 </div>
                             </div>
 
@@ -319,20 +369,20 @@
                                         @enderror
                                     </div>
                                     <div class="col-lg-4 o-f-inp mb-3">
-                                        <label for="badge_number">Badge Number</label>
+                                        <label for="badge_number">Badge Number <span class="text-danger">*</span></label>
                                         <input type="text" id="badge_number" name="badge_number"
                                             class="form-control shadow-none"
-                                            value="{{ old('badge_number', $profile->badge_number ?? '') }}">
+                                            value="{{ old('badge_number', $profile->badge_number ?? '') }}" required>
                                         @error('badge_number')
                                             <span class="text-danger">{{ $message }}</span>
                                         @enderror
                                     </div>
                                     <div class="col-lg-4 o-f-inp mb-3">
-                                        <label for="badge_expiry_date">Badge Expiry Date</label>
-                                        <input type="date" id="badge_expiry_date" name="badge_expiry_date"
+                                        <label for="badge_issue_date">Badge Issue Date</label>
+                                        <input type="date" id="badge_issue_date" name="badge_issue_date"
                                             class="form-control shadow-none"
-                                            value="{{ old('badge_expiry_date', $profile?->badge_expiry_date?->format('Y-m-d')) }}">
-                                        @error('badge_expiry_date')
+                                            value="{{ old('badge_issue_date', $profile?->badge_issue_date?->format('Y-m-d')) }}">
+                                        @error('badge_issue_date')
                                             <span class="text-danger">{{ $message }}</span>
                                         @enderror
                                     </div>
@@ -451,6 +501,16 @@
                                             <span class="text-danger">{{ $message }}</span>
                                         @enderror
                                     </div>
+                                    <div class="col-lg-6 o-f-inp mb-3">
+                                        <label for="bank_name">Bank Name <span class="text-danger">*</span></label>
+                                        <input id="bank_name" name="bank_name" class="form-control shadow-none" value="{{ old('bank_name', $profile?->bank_name) }}" required>
+                                        @error('bank_name') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-6 o-f-inp mb-3">
+                                        <label for="bank_branch">Bank Branch <span class="text-danger">*</span></label>
+                                        <input id="bank_branch" name="bank_branch" class="form-control shadow-none" value="{{ old('bank_branch', $profile?->bank_branch) }}" required>
+                                        @error('bank_branch') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
                                 </div>
                             </div>
 
@@ -486,10 +546,17 @@
                                         @enderror
                                     </div>
                                     <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="medical_fitness_date">Medical Fitness Date <span class="text-danger">*</span></label>
+                                        <input type="date" id="medical_fitness_date" name="medical_fitness_date"
+                                            class="form-control shadow-none"
+                                            value="{{ old('medical_fitness_date', $profile?->medical_fitness_date?->format('Y-m-d')) }}" required>
+                                        @error('medical_fitness_date') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
                                         <label for="medical_fitness_expiry">Medical Fitness Expiry <span
                                                 class="text-danger">*</span></label>
                                         <input type="date" id="medical_fitness_expiry"
-                                            name="medical_fitness_expiry" class="form-control shadow-none"
+                                            name="medical_fitness_expiry" class="form-control shadow-none" readonly
                                             value="{{ old('medical_fitness_expiry', $profile?->medical_fitness_expiry?->format('Y-m-d')) }}"
                                             required>
                                         @error('medical_fitness_expiry')
@@ -577,6 +644,39 @@
     </section>
 
     @section('scripts')
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                const maritalStatus = document.getElementById('marital_status');
+                const spouseName = document.getElementById('spouse_name');
+                const spouseRequired = document.querySelector('.spouse-required');
+                function updateSpouseRequirement() {
+                    const married = maritalStatus.value === 'married';
+                    spouseName.required = married;
+                    spouseRequired.hidden = !married;
+                    if (!married) spouseName.value = '';
+                }
+                maritalStatus.addEventListener('change', updateSpouseRequirement);
+                updateSpouseRequirement();
+                const birth = document.getElementById('date_of_birth');
+                const fitness = document.getElementById('medical_fitness_date');
+                const expiry = document.getElementById('medical_fitness_expiry');
+                function calculateExpiry() {
+                    if (!birth.value || !fitness.value) { expiry.value = ''; return; }
+                    const dob = new Date(birth.value + 'T00:00:00');
+                    const exam = new Date(fitness.value + 'T00:00:00');
+                    if (exam < dob) { expiry.value = ''; return; }
+                    let age = exam.getFullYear() - dob.getFullYear();
+                    if (exam.getMonth() < dob.getMonth() || (exam.getMonth() === dob.getMonth() && exam.getDate() < dob.getDate())) age--;
+                    const year = exam.getFullYear() + (age < 45 ? 3 : 1);
+                    const month = String(exam.getMonth() + 1).padStart(2, '0');
+                    const day = String(Math.min(exam.getDate(), new Date(year, exam.getMonth() + 1, 0).getDate())).padStart(2, '0');
+                    expiry.value = `${year}-${month}-${day}`;
+                }
+                birth.addEventListener('change', calculateExpiry);
+                fitness.addEventListener('change', calculateExpiry);
+                calculateExpiry();
+            });
+        </script>
         <script>
             $('.select2').select2({
                 placeholder: '---Select---',

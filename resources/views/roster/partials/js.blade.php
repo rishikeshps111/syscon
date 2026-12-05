@@ -194,7 +194,7 @@
                 error: function (xhr) {
                     if (xhr.status === 409 && xhr.responseJSON?.confirmation_required) {
                         var conflicts = xhr.responseJSON.conflicts || [];
-                        confirmAssignmentTransfer(conflicts).then(function (confirmed) {
+                        confirmAssignmentTransfer(conflicts, form.find('[name="driver_profile_id"]').length && !form.find('[name="vehicle_id"]').length ? 'driver' : 'both').then(function (confirmed) {
                             if (confirmed) submitModal(form, url, modal, xhr.responseJSON.confirmation);
                         });
                         return;

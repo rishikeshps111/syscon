@@ -286,7 +286,7 @@ class TripResource extends JsonResource
             'license_issue_date' => $this->formatDate($driver->issue_date),
             'license_expiry_date' => $this->formatDate($driver->expiry_date),
             'badge_number' => $driver->badge_number,
-            'badge_expiry_date' => $this->formatDate($driver->badge_expiry_date),
+            'badge_issue_date' => $this->formatDate($driver->badge_issue_date),
             'employment_type' => $driver->employment_type,
             'employment_type_label' => $driver->employment_type_label,
             'joining_date' => $this->formatDate($driver->joining_date),

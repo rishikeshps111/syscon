@@ -247,6 +247,7 @@
                                             class="form-control shadow-none"
                                             value="{{ old('pan_number', $profile->pan_number ?? '') }}" required>
                                     </div>
+                                    @include('components.people-personal-details')
                                 </div>
                             </div>
 
@@ -335,6 +336,7 @@
                                             class="form-control shadow-none"
                                             value="{{ old('ifsc_code', $profile->ifsc_code ?? '') }}" required>
                                     </div>
+                                    @include('components.people-bank-details')
                                 </div>
                             </div>
 

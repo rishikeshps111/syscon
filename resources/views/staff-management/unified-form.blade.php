@@ -276,6 +276,7 @@
                                     <span class="text-danger">{{ $message }}</span>
                                 @enderror
                             </div>
+                            @include('components.people-personal-details')
                         </div>
                     </div>
 
@@ -394,6 +395,7 @@
                                     <span class="text-danger">{{ $message }}</span>
                                 @enderror
                             </div>
+                            @include('components.people-bank-details')
                         </div>
                     </div>
 

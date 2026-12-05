@@ -3,6 +3,8 @@
 namespace App\Http\Requests;
 
 use App\Models\DriverProfile;
+use App\Support\DriverMedicalFitness;
+use App\Support\PeopleProfileDetails;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -14,6 +16,18 @@ class StoreDriverManagementRequest extends FormRequest
         $this->merge(['uan' => is_string($uan) ? (trim($uan) === '' ? null : trim($uan)) : $uan]);
         if (! $this->filled('passcode') && $this->filled('password')) {
             $this->merge(['passcode' => $this->input('password')]);
+        }
+        if ($this->input('marital_status') !== 'married') {
+            $this->merge(['spouse_name' => null]);
+        }
+        if ($this->filled('date_of_birth') && $this->filled('medical_fitness_date')) {
+            try {
+                $this->merge(['medical_fitness_expiry' => DriverMedicalFitness::expiry(
+                    (string) $this->input('date_of_birth'), (string) $this->input('medical_fitness_date')
+                )]);
+            } catch (\Throwable) {
+                // Date validation reports malformed input.
+            }
         }
     }
 
@@ -36,7 +50,7 @@ class StoreDriverManagementRequest extends FormRequest
             'avatar' => ['nullable', 'image', 'max:2048'],
             'is_active' => ['required', 'boolean'],
 
-            'date_of_birth' => ['nullable', 'date'],
+            'date_of_birth' => ['required', 'date', 'before_or_equal:medical_fitness_date'],
             'aadhaar_number' => ['required', 'string', 'max:20', 'unique:driver_profiles,aadhaar_number'],
             'country' => ['required', 'string', 'max:100'],
             'state_id' => ['required', 'integer', 'exists:states,id'],
@@ -59,8 +73,8 @@ class StoreDriverManagementRequest extends FormRequest
             'license_type' => ['required', Rule::in(array_keys(DriverProfile::LICENSE_TYPES))],
             'issue_date' => ['required', 'date'],
             'expiry_date' => ['required', 'date', 'after_or_equal:issue_date'],
-            'badge_number' => ['nullable', 'string', 'max:50'],
-            'badge_expiry_date' => ['nullable', 'date', 'after_or_equal:issue_date'],
+            'badge_number' => ['required', 'string', 'max:50'],
+            'badge_issue_date' => ['nullable', 'date'],
 
             'employment_type' => ['required', Rule::in(array_keys(DriverProfile::EMPLOYMENT_TYPES))],
             'joining_date' => ['required', 'date'],
@@ -79,10 +93,11 @@ class StoreDriverManagementRequest extends FormRequest
             'emergency_contact_name' => ['nullable', 'string', 'max:255'],
             'emergency_country_code' => ['nullable', 'string', 'max:10'],
             'emergency_contact_no' => ['nullable', 'string', 'max:30'],
+            'medical_fitness_date' => ['required', 'date'],
             'medical_fitness_expiry' => ['required', 'date'],
 
             'police_verification_status' => ['required', Rule::in(array_keys(DriverProfile::VERIFICATION_STATUSES))],
             'verification_status' => ['required', Rule::in(array_keys(DriverProfile::VERIFICATION_STATUSES))],
-        ];
+        ] + PeopleProfileDetails::rules('joining_date');
     }
 }

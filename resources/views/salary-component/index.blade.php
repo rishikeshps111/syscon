@@ -19,33 +19,6 @@
             <div class="col-lg-12 mb-3">
                 <div class="main-table-container">
                     <div class="row ">
-                        <div class="col-lg-3">
-                            <div class="o-f-inp">
-                                <label for="roleFilter">Filter by Role</label>
-                                <select name="role_id" id="roleFilter" class="form-select shadow-none select2">
-                                    <option value="">--- Select ---</option>
-                                    @foreach ($roles as $role)
-                                        <option value="{{ $role->id }}" data-role-name="{{ $role->name }}">{{ $role->name }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        </div>
-                        <div class="col-lg-3" id="designationFilterWrapper">
-                            <div class="o-f-inp">
-                                <label for="designationFilter">Filter by Designation</label>
-                                <select name="designation_id" id="designationFilter" class="form-select shadow-none select2">
-                                    <option value="">--- Select ---</option>
-                                    @foreach ($designations as $designation)
-                                        <option value="{{ $designation->id }}" data-role-type="{{ $designation->role_type }}" data-role-id="{{ $roles->firstWhere('name', $designation->role_type)?->id }}">{{ $designation->name }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        </div>
-                        <div class="col-lg-2 d-flex align-items-end">
-                            <button type="button" id="resetFilters" class="btn btn-secondary mb-1">
-                                Reset
-                            </button>
-                        </div>
                          <div class="col-lg-4 ms-auto btns-group-container">
                             @can('salary-components.create')
                                 <a href="{{ route('salary-components.create') }}" class="add-btn form-btn text-decoration-none">Add Salary Component</a>
@@ -70,8 +43,6 @@
                                             </th>
                                             <th class="text-center">Sl No</th>
                                             <th class="text-center">Code</th>
-                                            <th class="text-center">Roles</th>
-                                            <th class="text-center">Designations</th>
                                             <th class="text-center">Component Name</th>
                                             <th class="text-center">Type</th>
                                             <th class="text-center">Action</th>

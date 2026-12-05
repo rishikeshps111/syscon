@@ -40,6 +40,11 @@ class DriverBulkImportTest extends TestCase
                 $table->timestamps();
             });
         }
+        foreach (['driver_profiles', 'staff_profiles'] as $name) {
+            Schema::table($name, function (Blueprint $table) {
+                $table->string('spouse_name')->nullable();
+            });
+        }
     }
 
     private function driver(string $ref = 'REF1', string $email = 'driver@example.com'): User
@@ -63,8 +68,8 @@ class DriverBulkImportTest extends TestCase
         \Illuminate\Support\Facades\Gate::before(fn () => true);
         $controller = new BulkImportController;
         $config = (new \ReflectionMethod($controller, 'config'))->invoke($controller, 'drivers');
-        $this->assertSame('date_of_birth', $config['headers'][array_key_last($config['headers'])]);
-        $this->assertSame('15-06-1990', $config['sample'][array_key_last($config['sample'])]);
+        $dobIndex = array_search('date_of_birth', $config['headers'], true);
+        $this->assertSame('15-06-1990', $config['sample'][$dobIndex]);
         foreach ([false, true] as $withDob) {
             $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet;
             $headers = $withDob ? $config['headers'] : array_values(array_diff($config['headers'], ['date_of_birth', 'uan']));
@@ -77,10 +82,19 @@ class DriverBulkImportTest extends TestCase
                 $request = \Illuminate\Http\Request::create('/', 'POST', ['import_step' => 'prepare'], [], ['csv_file' => $file]);
                 $session = new \Illuminate\Session\Store('test', new \Illuminate\Session\ArraySessionHandler(120));
                 $request->setLaravelSession($session);
-                $response = $controller->import($request, 'drivers')->getData(true);
-                $this->assertSame(1, $response['total']);
-                $row = $session->get('bulk_import.'.$response['token'])['rows'][0]['data'];
-                $this->assertSame($withDob ? '15-06-1990' : null, $row['date_of_birth'] ?? null);
+                if (! $withDob) {
+                    try {
+                        $controller->import($request, 'drivers');
+                        $this->fail('Date of birth column is required.');
+                    } catch (\Illuminate\Validation\ValidationException $exception) {
+                        $this->assertArrayHasKey('csv_file', $exception->errors());
+                    }
+                } else {
+                    $response = $controller->import($request, 'drivers')->getData(true);
+                    $this->assertSame(1, $response['total']);
+                    $row = $session->get('bulk_import.'.$response['token'])['rows'][0]['data'];
+                    $this->assertSame('15-06-1990', $row['date_of_birth']);
+                }
             } finally {
                 unlink($path);
                 $book->disconnectWorksheets();
@@ -108,7 +122,7 @@ class DriverBulkImportTest extends TestCase
         }
         foreach ([[], ['date_of_birth' => '']] as $data) {
             [, $errors] = $this->validateImport([['line' => 2, 'data' => $data]]);
-            $this->assertStringNotContainsString('birth', implode(' ', $errors));
+            $this->assertStringContainsString('date of birth field is required', implode(' ', $errors));
         }
     }
 
@@ -116,9 +130,8 @@ class DriverBulkImportTest extends TestCase
     {
         foreach ([new \App\Http\Requests\StoreDriverManagementRequest, new \App\Http\Requests\UpdateDriverManagementRequest] as $request) {
             $rules = $request->rules()['date_of_birth'];
-            foreach ([null, '1990-06-15'] as $value) {
-                $this->assertFalse(\Illuminate\Support\Facades\Validator::make(['date_of_birth' => $value], ['date_of_birth' => $rules])->fails());
-            }
+            $this->assertTrue(\Illuminate\Support\Facades\Validator::make(['date_of_birth' => null], ['date_of_birth' => $rules])->fails());
+            $this->assertFalse(\Illuminate\Support\Facades\Validator::make(['date_of_birth' => '1990-06-15', 'medical_fitness_date' => '2026-01-01'], ['date_of_birth' => $rules])->fails());
             $this->assertTrue(\Illuminate\Support\Facades\Validator::make(['date_of_birth' => 'invalid'], ['date_of_birth' => $rules])->fails());
         }
         Schema::create('salary_components', fn (Blueprint $table) => $table->id());

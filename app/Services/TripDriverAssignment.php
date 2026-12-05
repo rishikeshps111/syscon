@@ -64,7 +64,7 @@ class TripDriverAssignment
                 fn ($conflict) => $conflict['trip_sheet_entry_id'] !== $entry->id));
             $transfer->requireConfirmation($conflicts, $confirmation);
             $transferId = (string) Str::uuid();
-            $transfer->displace($conflicts, $user, 'driver_api', $transferId);
+            $transfer->displace($conflicts, $user, 'driver_api', $transferId, 'driver');
 
             $oldDriverId = $roster->driver_profile_id;
             $oldVehicleId = $roster->vehicle_id;

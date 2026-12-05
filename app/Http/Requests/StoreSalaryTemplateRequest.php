@@ -47,7 +47,7 @@ class StoreSalaryTemplateRequest extends FormRequest
             $duplicate = SalaryTemplate::query()
                 ->where('role_id', $role->id)
                 ->when($designationId, fn ($query) => $query->where('designation_id', $designationId), fn ($query) => $query->whereNull('designation_id'))
-                ->when($this->route('salary_template'), fn ($query, $template) => $query->whereKeyNot($template->id))
+                ->when($this->route('salary_template'), fn ($query, $template) => $query->whereKeyNot($template instanceof SalaryTemplate ? $template->id : (int) $template))
                 ->exists();
 
             if ($duplicate) {
@@ -55,10 +55,6 @@ class StoreSalaryTemplateRequest extends FormRequest
             }
 
             $eligibleIds = SalaryComponent::query()
-                ->whereHas('assignments', function ($query) use ($role, $designationId) {
-                    $query->where('role_id', $role->id);
-                    $query->where('designation_id', $designationId);
-                })
                 ->pluck('id');
 
             $invalid = collect(array_keys($this->input('components', [])))

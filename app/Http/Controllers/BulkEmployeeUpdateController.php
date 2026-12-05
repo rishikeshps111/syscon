@@ -46,7 +46,7 @@ class BulkEmployeeUpdateController extends BulkImportController
         'medical_fitness_expiry', 'police_verification_status', 'verification_status',
     ];
 
-    private const DRIVER = ['license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_expiry_date', 'wc_policy'];
+    private const DRIVER = ['license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'wc_policy'];
 
     private function rolesFor(string $module): array
     {
@@ -285,7 +285,7 @@ class BulkEmployeeUpdateController extends BulkImportController
             $data['reporting_to'] = $matches->first()->id;
         }
         foreach ($data as $field => &$value) {
-            if (in_array($field, ['date_of_birth', 'date_of_joining', 'joining_date', 'issue_date', 'expiry_date', 'badge_expiry_date', 'medical_fitness_expiry'], true)) {
+            if (in_array($field, ['date_of_birth', 'date_of_joining', 'joining_date', 'issue_date', 'expiry_date', 'badge_issue_date', 'medical_fitness_expiry'], true)) {
                 $parsed = $this->parseImportDate($value);
                 if (! $parsed) $fail("{$field} must be a valid date in dd-mm-yyyy format.");
                 $value = $parsed->format('Y-m-d');
@@ -320,7 +320,7 @@ class BulkEmployeeUpdateController extends BulkImportController
         }
         $fields = array_keys($data);
         if (array_intersect($fields, ['state_id', 'district_id'])) $fields = array_merge($fields, ['district_id', 'location_id']);
-        if (in_array('issue_date', $fields, true)) $fields = array_merge($fields, ['expiry_date', 'badge_expiry_date']);
+        if (in_array('issue_date', $fields, true)) $fields[] = 'expiry_date';
         if ($role !== 'Driver' && array_intersect($fields, ['depot_id', 'designation_id'])) $fields[] = 'reporting_to';
         $validator = Validator::make($context, array_intersect_key($rules, array_flip($fields)));
         if ($validator->fails()) $fail(implode(' ', $validator->errors()->all()));

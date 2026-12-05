@@ -28,7 +28,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'issue_date',
     'expiry_date',
     'badge_number',
-    'badge_expiry_date',
+    'badge_issue_date',
     'employment_type',
     'joining_date',
     'uan',
@@ -43,6 +43,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'emergency_country_code',
     'emergency_contact_no',
     'medical_fitness_expiry',
+    'medical_fitness_date',
+    'bank_name', 'bank_branch', 'gender', 'marital_status', 'spouse_name',
+    'educational_qualification', 'identification_mark', 'blood_group', 'exit_date',
     'police_verification_status',
     'verification_status',
 ])]
@@ -79,9 +82,11 @@ class DriverProfile extends Model
             'date_of_birth' => 'date',
             'issue_date' => 'date',
             'expiry_date' => 'date',
-            'badge_expiry_date' => 'date',
+            'badge_issue_date' => 'date',
             'joining_date' => 'date',
             'medical_fitness_expiry' => 'date',
+            'medical_fitness_date' => 'date',
+            'exit_date' => 'date',
             'salary' => 'decimal:2',
         ];
     }

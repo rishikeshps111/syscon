@@ -33,11 +33,6 @@ class SalaryComponent extends Model
         ];
     }
 
-    public function assignments(): HasMany
-    {
-        return $this->hasMany(SalaryComponentAssignment::class);
-    }
-
     public function templateItems(): HasMany
     {
         return $this->hasMany(SalaryTemplateItem::class);

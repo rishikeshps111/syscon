@@ -17,7 +17,7 @@ class SendDriverDocumentExpiryNotifications extends Command
         {--date= : Date in YYYY-MM-DD format}
         {--force : Resend already successful notifications for this reminder date}';
 
-    protected $description = 'Send licence and badge expiry reminders to drivers and their depot controllers and supervisors.';
+    protected $description = 'Send licence expiry reminders to drivers and their depot controllers and supervisors.';
 
     public function handle(FirebaseMessaging $firebase): int
     {
@@ -44,13 +44,12 @@ class SendDriverDocumentExpiryNotifications extends Command
             ->with(['user.deviceTokens' => fn($query) => $query->where('app_type', 'driver')])
             ->whereHas('user', fn($query) => $query->where('is_active', true))
             ->where(function ($query) use ($today, $windowEnd): void {
-                $query->whereBetween('expiry_date', [$today->toDateString(), $windowEnd->toDateString()])
-                    ->orWhereBetween('badge_expiry_date', [$today->toDateString(), $windowEnd->toDateString()]);
+                $query->whereBetween('expiry_date', [$today->toDateString(), $windowEnd->toDateString()]);
             })
             ->orderBy('id')
             ->chunkById(100, function ($drivers) use ($firebase, $today, $operationsUsers, &$sent, &$failed): void {
                 foreach ($drivers as $driver) {
-                    foreach (['licence' => $driver->expiry_date, 'badge' => $driver->badge_expiry_date] as $documentType => $expiryDate) {
+                    foreach (['licence' => $driver->expiry_date] as $documentType => $expiryDate) {
                         if (! $expiryDate || ! $this->isWithinReminderWindow($today, $expiryDate)) {
                             continue;
                         }

@@ -94,8 +94,7 @@ class LicenseExpiryReportController extends Controller implements HasMiddleware
 
         if ($filter === 'expired') {
             $query->where(function (Builder $subQuery) use ($today) {
-                $subQuery->whereDate('expiry_date', '<', $today)
-                    ->orWhereDate('badge_expiry_date', '<', $today);
+                $subQuery->whereDate('expiry_date', '<', $today);
             });
         } else {
             $months = match ($filter) {
@@ -106,8 +105,7 @@ class LicenseExpiryReportController extends Controller implements HasMiddleware
             $until = $today->copy()->addMonths($months);
 
             $query->where(function (Builder $subQuery) use ($today, $until) {
-                $subQuery->whereBetween('expiry_date', [$today->toDateString(), $until->toDateString()])
-                    ->orWhereBetween('badge_expiry_date', [$today->toDateString(), $until->toDateString()]);
+                $subQuery->whereBetween('expiry_date', [$today->toDateString(), $until->toDateString()]);
             });
         }
 
@@ -140,7 +138,7 @@ class LicenseExpiryReportController extends Controller implements HasMiddleware
         }
 
         return $query
-            ->orderByRaw('COALESCE(expiry_date, badge_expiry_date) asc')
+            ->orderBy('expiry_date')
             ->orderBy('id');
     }
 
@@ -177,7 +175,7 @@ class LicenseExpiryReportController extends Controller implements HasMiddleware
             'license_no' => $driver->license_number ?: '-',
             'badge_no' => $driver->badge_number ?: '-',
             'license_expiry_date' => $driver->expiry_date?->format('d-m-Y') ?: '-',
-            'badge_expiry_date' => $driver->badge_expiry_date?->format('d-m-Y') ?: '-',
+            'badge_issue_date' => $driver->badge_issue_date?->format('d-m-Y') ?: '-',
             'phone_no' => $driver->user?->full_phone ?: '-',
         ];
     }
@@ -192,7 +190,7 @@ class LicenseExpiryReportController extends Controller implements HasMiddleware
             'license_no' => 'License No',
             'badge_no' => 'Badge No',
             'license_expiry_date' => 'License Expiry Date',
-            'badge_expiry_date' => 'Badge Expiry Date',
+            'badge_issue_date' => 'Badge Issue Date',
             'phone_no' => 'Phone No',
         ];
     }

@@ -3,13 +3,7 @@
         var table = $('#table').DataTable({
             processing: true,
             serverSide: true,
-            ajax: {
-                url: "{{ route('salary-components.index') }}",
-                data: function (data) {
-                    data.role_id = $('#roleFilter').val();
-                    data.designation_id = $('#designationFilter').val();
-                }
-            },
+            ajax: "{{ route('salary-components.index') }}",
             columns: [
                 {
                     data: 'checkbox',
@@ -20,59 +14,10 @@
                 },
                 { data: 'DT_RowIndex', name: 'DT_RowIndex', orderable: false, searchable: false, className: 'text-center' },
                 { data: 'code', name: 'code', className: 'text-center' },
-                { data: 'role_name', name: 'role_name', orderable: false, className: 'text-center' },
-                { data: 'designation_name', name: 'designation_name', orderable: false, searchable: false, className: 'text-center' },
                 { data: 'component_name', name: 'component_name', className: 'text-center' },
                 { data: 'type_label', name: 'type', className: 'text-center' },
                 { data: 'action', name: 'action', orderable: false, searchable: false, className: 'text-center' }
             ]
-        });
-
-        $('#roleFilter, #designationFilter').select2({ width: '100%', allowClear: true });
-
-        var allDesignationOptions = $('#designationFilter option').clone();
-
-        function filterDesignations() {
-            var selectedRoleId = $('#roleFilter').val();
-            var $designation = $('#designationFilter');
-            var selectedDesignation = $designation.val();
-            var selectedOptionRoleType = $designation.find('option:selected').data('role-type');
-            var selectedRoleName = $('#roleFilter option:selected').data('role-name');
-            var matchingOptions = allDesignationOptions.filter(function () {
-                return !$(this).val() || (selectedRoleName && $(this).data('role-type') === selectedRoleName);
-            }).clone();
-
-            $('#designationFilterWrapper').removeClass('d-none');
-            $designation.empty().append(matchingOptions);
-
-            if (!selectedRoleId || (selectedOptionRoleType && selectedOptionRoleType !== selectedRoleName)) {
-                selectedDesignation = '';
-            }
-
-            $designation.val(selectedDesignation).trigger('change.select2');
-        }
-
-        filterDesignations();
-
-        $('#roleFilter').on('change', function () {
-            filterDesignations();
-
-            $('#checkAll').prop('checked', false);
-            table.ajax.reload();
-        });
-
-        $('#designationFilter').on('change', function () {
-            $('#checkAll').prop('checked', false);
-            table.ajax.reload();
-        });
-
-        $('#resetFilters').on('click', function () {
-            $('#roleFilter').val('').trigger('change.select2');
-            $('#designationFilter').val('').trigger('change.select2');
-            $('#designationFilterWrapper').removeClass('d-none');
-            $('#checkAll').prop('checked', false);
-            $('.row-check').prop('checked', false);
-            table.ajax.reload();
         });
 
         $('#checkAll').on('change', function () {

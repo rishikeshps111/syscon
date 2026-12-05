@@ -39,7 +39,7 @@ class DriverManagementResource extends JsonResource
                 'license_issue_date' => $profile?->issue_date?->format('d M Y'),
                 'license_expiry_date' => $profile?->expiry_date?->format('d M Y'),
                 'badge_number' => $profile?->badge_number,
-                'badge_expiry_date' => $profile?->badge_expiry_date?->format('d M Y'),
+                'badge_issue_date' => $profile?->badge_issue_date?->format('d M Y'),
                 'medical_fitness_expiry' => $profile?->medical_fitness_expiry?->format('d M Y'),
                 'police_verification_status' => $profile?->police_verification_status,
                 'verification_status' => $profile?->verification_status,

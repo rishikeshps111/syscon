@@ -7,6 +7,7 @@ use App\Http\Middleware\TrackStaffUserLog;
 use App\Models\Leave;
 use App\Models\Roster;
 use App\Models\TripAssignmentHistory;
+use App\Models\Vehicle;
 use App\Services\RosterReassignmentNotifier;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\TripAssignmentTestCase;
@@ -15,9 +16,11 @@ class TripDriverApiTest extends TripAssignmentTestCase
 {
     public function test_confirmed_takeover_clears_old_trip_and_records_actor_and_time(): void
     {
+        $vehicle = Vehicle::create(['depot_id' => 1, 'vehicle_code' => 'VEH-1', 'vehicle_no' => 'BUS-1', 'status' => 'Active']);
         $other = $this->entry->replicate();
-        $other->fill(['driver_profile_id' => $this->freeDriver->id])->save();
-        $busyRoster = $this->rosterFor($this->freeDriver);
+        $other->fill(['driver_profile_id' => $this->freeDriver->id, 'vehicle_id' => $vehicle->id,
+            'is_vehicle_verified' => true])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver, ['vehicle_id' => $vehicle->id]);
         $busyRoster->tripSheetEntries()->attach($other);
 
         $listing = $this->getJson($this->url('/available-drivers'))->assertOk();
@@ -31,12 +34,16 @@ class TripDriverApiTest extends TripAssignmentTestCase
         $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id,
             'confirmation' => $warning->json('confirmation')])->assertOk();
         $this->assertNull($other->fresh()->driver_profile_id);
-        $this->assertNull($other->fresh()->vehicle_id);
-        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertSame($vehicle->id, (int) $other->fresh()->vehicle_id);
+        $this->assertTrue($other->fresh()->is_vehicle_verified);
+        $this->assertSame($vehicle->id, (int) $busyRoster->fresh()->vehicle_id);
+        $this->assertSame('assigned', $busyRoster->fresh()->status);
         $this->assertSame($this->freeDriver->id, (int) $this->entry->fresh()->driver_profile_id);
         $history = TripAssignmentHistory::orderBy('id')->get();
         $this->assertCount(2, $history);
         $this->assertSame($this->supervisor->id, (int) $history[0]->changed_by);
+        $this->assertSame($vehicle->id, (int) $history[0]->old_vehicle_id);
+        $this->assertSame($vehicle->id, (int) $history[0]->new_vehicle_id);
         $this->assertSame($history[0]->transfer_id, $history[1]->transfer_id);
         $this->assertSame(now()->format('Y-m-d H:i:s'), $history[0]->changed_at->format('Y-m-d H:i:s'));
     }
@@ -47,9 +54,10 @@ class TripDriverApiTest extends TripAssignmentTestCase
         $this->withoutMiddleware(TrackStaffUserLog::class);
         $this->supervisor->givePermissionTo(Permission::create(['name' => 'rosters.edit', 'guard_name' => 'web', 'group_name' => 'Roster']));
         $this->actingAs($this->supervisor, 'web');
+        $vehicle = Vehicle::create(['depot_id' => 1, 'vehicle_code' => 'VEH-2', 'vehicle_no' => 'BUS-2', 'status' => 'Active']);
         $other = $this->entry->replicate();
-        $other->fill(['driver_profile_id' => $this->freeDriver->id])->save();
-        $busyRoster = $this->rosterFor($this->freeDriver);
+        $other->fill(['driver_profile_id' => $this->freeDriver->id, 'vehicle_id' => $vehicle->id])->save();
+        $busyRoster = $this->rosterFor($this->freeDriver, ['vehicle_id' => $vehicle->id]);
         $busyRoster->tripSheetEntries()->attach($other);
 
         $url = '/rosters/'.$this->roster->id.'/reassign-driver';
@@ -58,8 +66,24 @@ class TripDriverApiTest extends TripAssignmentTestCase
         $this->postJson($url, ['driver_profile_id' => $this->freeDriver->id,
             'confirmation' => $warning->json('confirmation')])->assertOk();
         $this->assertNull($other->fresh()->driver_profile_id);
-        $this->assertSame('unassigned', $busyRoster->fresh()->status);
+        $this->assertSame($vehicle->id, (int) $other->fresh()->vehicle_id);
+        $this->assertSame('assigned', $busyRoster->fresh()->status);
         $this->assertSame($this->freeDriver->id, (int) $this->entry->fresh()->driver_profile_id);
+    }
+
+    public function test_driver_takeover_keeps_vehicle_on_conflicting_roster_without_a_trip(): void
+    {
+        $vehicle = Vehicle::create(['depot_id' => 1, 'vehicle_code' => 'VEH-3', 'vehicle_no' => 'BUS-3', 'status' => 'Active']);
+        $busyRoster = $this->rosterFor($this->freeDriver, ['vehicle_id' => $vehicle->id]);
+
+        $warning = $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])
+            ->assertStatus(409)->assertJsonPath('conflicts.0.trip_sheet_entry_id', null);
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id,
+            'confirmation' => $warning->json('confirmation')])->assertOk();
+
+        $this->assertNull($busyRoster->fresh()->driver_profile_id);
+        $this->assertSame($vehicle->id, (int) $busyRoster->fresh()->vehicle_id);
+        $this->assertSame('assigned', $busyRoster->fresh()->status);
     }
 
     public function test_takeover_clears_each_entry_on_a_shared_conflicting_roster(): void
