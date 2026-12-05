@@ -16,6 +16,15 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
     protected function createSchema(): void
     {
         parent::createSchema();
+        Schema::create('depots', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+        });
+        Schema::create('trip_sheet_entry_stop_times', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('trip_sheet_entry_id');
+            $table->integer('sequence_no');
+        });
         Schema::table('trips', function (Blueprint $table) {
             $table->string('code')->nullable();
             $table->unsignedBigInteger('vehicle_classification_id')->nullable();
@@ -51,6 +60,40 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
         $sheet = $trip->sheets()->firstOrCreate(['date' => $date], ['status' => 'pending']);
         return TripSheetEntry::create(['trip_sheet_id' => $sheet->id, 'status' => 'pending',
             'code' => 'ENTRY-'.(TripSheetEntry::max('id') + 1), 'service_code' => $service, 'trip_order_sequence_no' => $sequence]);
+    }
+
+    public function test_today_trips_searches_service_code_without_changing_day_counts(): void
+    {
+        $matching = $this->entryOn('2026-09-08', 1, 'ES42');
+        $this->entryOn('2026-09-08', 2, 'AB77');
+        $this->entryOn('2026-09-09', 3, 'ES43');
+
+        $url = '/api/v1/trips/today';
+        $this->getJson($url.'?search=%20es4%20')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $matching->id)
+            ->assertJsonPath('data.0.service_code', 'ES42')
+            ->assertJsonPath('meta.total_count', 3);
+        $this->getJson($url.'?search=missing')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($url.'?search=%20%20')->assertOk()->assertJsonCount(3, 'data');
+    }
+
+    public function test_today_trips_searches_vehicle_number_within_today_and_depot(): void
+    {
+        $vehicle = Vehicle::create(['depot_id' => 1, 'vehicle_no' => 'BUS-4721',
+            'vehicle_code' => 'VEH-9021', 'status' => 'Active']);
+        $matching = $this->entryOn('2026-09-08', 1, 'AB77');
+        $matching->update(['vehicle_id' => $vehicle->id]);
+        $tomorrow = $this->entryOn('2026-09-09', 2, 'AB78');
+        $tomorrow->update(['vehicle_id' => $vehicle->id]);
+
+        $this->getJson('/api/v1/trips/today?search=bUs-47')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $matching->id)
+            ->assertJsonPath('data.0.vehicle_number', 'BUS-4721')
+            ->assertJsonPath('meta.total_count', 2);
+        $this->getJson('/api/v1/trips/today?search=9021')->assertOk()
+            ->assertJsonCount(0, 'data');
     }
 
     public function test_rows_keyset_pagination_preserves_null_sequence_ties_and_trip_scope(): void

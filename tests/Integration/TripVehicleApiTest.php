@@ -17,6 +17,24 @@ class TripVehicleApiTest extends TripAssignmentTestCase
 
     private Vehicle $freeVehicle;
 
+    public function test_available_vehicle_search_matches_number_or_code_and_keeps_availability_rules(): void
+    {
+        $this->freeVehicle->update(['vehicle_no' => 'BUS-4721', 'vehicle_code' => 'VEH-9021']);
+        $busy = $this->vehicle(['vehicle_no' => 'BUS-4722', 'vehicle_code' => 'VEH-9022']);
+        $this->rosterFor($this->freeDriver, ['vehicle_id' => $busy->id]);
+
+        foreach (['bUs-47', '9021'] as $search) {
+            $this->getJson($this->url('/available-vehicles').'?search='.$search)->assertOk()
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.vehicle_id', $this->freeVehicle->id);
+        }
+
+        $this->getJson($this->url('/available-vehicles').'?search=9022')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-vehicles').'?search=missing')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-vehicles').'?search=%20%20')->assertOk()
+            ->assertJsonCount(1, 'data');
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

@@ -19,7 +19,7 @@ class TripVehicleAssignment
         return $this->assignments->context($user, $entry, $lock, 'vehicle_id');
     }
 
-    public function available(Roster $roster, TripSheetEntry $entry, bool $excludeCurrent = true, ?int $lockedVehicleId = null): Collection
+    public function available(Roster $roster, TripSheetEntry $entry, bool $excludeCurrent = true, ?int $lockedVehicleId = null, string $search = ''): Collection
     {
         $this->assignments->window($roster, 'vehicle_id');
         $vehicles = Vehicle::query()
@@ -27,6 +27,9 @@ class TripVehicleAssignment
             ->where('depot_id', $roster->depot_id)
             ->where('status', 'Active')
             ->when($excludeCurrent, fn ($query) => $query->whereNotIn('id', array_filter([$roster->vehicle_id, $entry->vehicle_id])))
+            ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match
+                ->where('vehicle_no', 'like', '%'.$search.'%')
+                ->orWhere('vehicle_code', 'like', '%'.$search.'%')))
             ->orderBy('vehicle_no')
             ->get(['id', 'vehicle_no', 'vehicle_code', 'depot_id']);
 

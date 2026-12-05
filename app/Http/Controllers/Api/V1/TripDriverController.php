@@ -17,7 +17,7 @@ class TripDriverController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $assignments->available($roster, $tripSheetEntry)->map(fn ($driver) => [
+            'data' => $assignments->available($roster, $tripSheetEntry, search: trim((string) $request->query('search', '')))->map(fn ($driver) => [
                 'driver_profile_id' => $driver->id,
                 'name' => $driver->user->name,
                 'code' => $driver->user->code,

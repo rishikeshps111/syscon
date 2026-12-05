@@ -17,7 +17,7 @@ class TripVehicleController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $assignments->available($roster, $tripSheetEntry)->map(fn ($vehicle) => [
+            'data' => $assignments->available($roster, $tripSheetEntry, search: trim((string) $request->query('search', '')))->map(fn ($vehicle) => [
                 'vehicle_id' => $vehicle->id,
                 'vehicle_no' => $vehicle->vehicle_no,
                 'vehicle_code' => $vehicle->vehicle_code,

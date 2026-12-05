@@ -12,6 +12,25 @@ use Tests\Support\TripAssignmentTestCase;
 
 class TripDriverApiTest extends TripAssignmentTestCase
 {
+    public function test_available_driver_search_matches_name_or_code_and_keeps_availability_rules(): void
+    {
+        $this->freeDriver->user->update(['name' => 'Ravi Kumar', 'code' => 'DRV-4821']);
+        $busy = $this->driver();
+        $busy->user->update(['name' => 'Ravi Busy', 'code' => 'DRV-4822']);
+        $this->rosterFor($busy);
+
+        foreach (['rAvI', '4821'] as $search) {
+            $this->getJson($this->url('/available-drivers').'?search='.$search)->assertOk()
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.driver_profile_id', $this->freeDriver->id);
+        }
+
+        $this->getJson($this->url('/available-drivers').'?search=4822')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-drivers').'?search=missing')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->url('/available-drivers').'?search=%20%20')->assertOk()
+            ->assertJsonCount(1, 'data');
+    }
+
     public function test_lists_only_other_eligible_depot_drivers(): void
     {
         $this->driver(['depot_id' => 2]);

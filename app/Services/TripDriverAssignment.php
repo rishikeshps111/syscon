@@ -20,7 +20,7 @@ class TripDriverAssignment
         return $this->assignments->context($user, $entry, $lock);
     }
 
-    public function available(Roster $roster, TripSheetEntry $entry, bool $excludeCurrent = true, ?int $lockedDriverId = null, bool $lock = true): Collection
+    public function available(Roster $roster, TripSheetEntry $entry, bool $excludeCurrent = true, ?int $lockedDriverId = null, bool $lock = true, string $search = ''): Collection
     {
         [, $end] = $this->window($roster);
         $drivers = DriverProfile::query()
@@ -30,6 +30,9 @@ class TripDriverAssignment
             ->when($excludeCurrent, fn ($query) => $query->whereNotIn('id', array_filter([$roster->driver_profile_id, $entry->driver_profile_id])))
             ->whereDate('expiry_date', '>=', $end->toDateString())
             ->whereHas('user', fn ($query) => $query->where('is_active', true)->role('Driver'))
+            ->when($search !== '', fn ($query) => $query->whereHas('user', fn ($user) => $user
+                ->where(fn ($match) => $match->where('name', 'like', '%'.$search.'%')
+                    ->orWhere('code', 'like', '%'.$search.'%'))))
             ->with('user:id,name,code')
             ->get();
 

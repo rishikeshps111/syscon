@@ -43,6 +43,7 @@ class TripResource extends JsonResource
             'trip_sheet_code' => $this->code,
             'side' =>  $sheet?->trip?->trip_side,
             'trip_title' => $trip?->trip_title,
+            'service_code' => $this?->service_code,
             'starting_point' => $side === 'down' ? $route?->endPoint?->name : $route?->startPoint?->name,
             'ending_point' => $side === 'down' ? $route?->startPoint?->name : $route?->endPoint?->name,
             // 'stops' => $this->stops(),

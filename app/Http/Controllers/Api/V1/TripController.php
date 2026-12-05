@@ -161,6 +161,15 @@ class TripController extends Controller
             $query->forVehicleCode($vehicleCode);
         }
 
+        $search = trim((string) $request->query('search', ''));
+
+        if ($search !== '') {
+            $query->where(fn (Builder $searchQuery) => $searchQuery
+                ->where('service_code', 'like', '%'.$search.'%')
+                ->orWhereHas('vehicle', fn (Builder $vehicleQuery) => $vehicleQuery
+                    ->where('vehicle_no', 'like', '%'.$search.'%')));
+        }
+
         $records = $this->applyTodayTripOrder($query)->get();
 
         return TripResource::collection($records)->additional([
