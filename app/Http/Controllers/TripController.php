@@ -1134,7 +1134,7 @@ class TripController extends Controller implements HasMiddleware
             ])
             ->join('trip_sheets', 'trip_sheet_entries.trip_sheet_id', '=', 'trip_sheets.id')
             ->join('trips', 'trip_sheets.trip_id', '=', 'trips.id')
-            ->where('trip_sheets.status', 'verification_completed')
+            ->whereHas('dor')
             ->select('trip_sheet_entries.*');
 
         if ($request->filled('date_from')) {

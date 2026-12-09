@@ -28,7 +28,7 @@ class DorReportController extends Controller implements HasMiddleware
     public function index(Request $request)
     {
         $filters = $this->validatedFilters($request);
-        $selectedColumns = $this->selectedColumns($filters['columns'] ?? []);
+        $selectedColumns = $this->selectedColumns($filters['columns'] ?? (isset($filters['columns_present']) ? [] : array_keys($this->dorColumns())));
 
         if ($request->ajax() && $request->boolean('generate')) {
             $report = $this->reportData($filters, $selectedColumns);
@@ -58,7 +58,7 @@ class DorReportController extends Controller implements HasMiddleware
     public function export(Request $request)
     {
         $filters = $this->validatedFilters($request);
-        $selectedColumns = $this->selectedColumns($filters['columns'] ?? []);
+        $selectedColumns = $this->selectedColumns($filters['columns'] ?? (isset($filters['columns_present']) ? [] : array_keys($this->dorColumns())));
         $from = $filters['date_from'] ?? 'all';
         $to = $filters['date_to'] ?? 'all';
 
@@ -79,6 +79,7 @@ class DorReportController extends Controller implements HasMiddleware
             'driver_profile_id' => ['nullable', 'integer', 'exists:driver_profiles,id'],
             'columns' => ['nullable', 'array'],
             'columns.*' => ['string'],
+            'columns_present' => ['nullable', 'boolean'],
         ]);
     }
 

@@ -6,6 +6,8 @@ use App\Exports\TripReportExport;
 use App\Models\{Depot, TripAssignment, TripSheetEntry, TripSheetEntryDor, Vehicle};
 use App\Models\Route as RouteModel;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -18,6 +20,14 @@ class TripReportExportTest extends TripAssignmentTestCase
     {
         parent::createSchema();
         Schema::table('users', fn (Blueprint $table) => $table->string('ref_code')->nullable());
+        Schema::table('trip_sheets', fn (Blueprint $table) => $table->string('code')->nullable());
+        Schema::table('trip_sheet_entries', fn (Blueprint $table) => $table->string('side')->nullable());
+        Schema::create('trip_sheet_entry_dors', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('trip_sheet_entry_id');
+            $table->date('dor_date')->nullable();
+            $table->timestamps();
+        });
     }
 
     private function reportEntry(): TripSheetEntry
@@ -89,6 +99,32 @@ class TripReportExportTest extends TripAssignmentTestCase
             $this->assertSame('H2', $sheet->getFreezePane());
             $this->assertSame('A1:AV2', $sheet->getAutoFilter()->getRange());
         });
+    }
+
+    public function test_date_uses_trip_sheet_date_when_dor_date_differs(): void
+    {
+        $entry = $this->reportEntry();
+        $entry->dor->dor_date = '2026-09-09';
+
+        $this->assertSame('08-09-2026', $this->exportFor($entry)->collection()->sole()[2]);
+    }
+
+    public function test_trip_report_selects_only_dor_entries_by_trip_sheet_date(): void
+    {
+        $controller = app(\App\Http\Controllers\TripController::class);
+        $method = new \ReflectionMethod($controller, 'tripReportEntriesQuery');
+        $request = Request::create('/trip-report/download', 'GET', ['date_from' => '2026-09-08', 'date_to' => '2026-09-08']);
+
+        $this->assertCount(0, $method->invoke($controller, $request)->get());
+
+        DB::table('trip_sheet_entry_dors')->insert([
+            'trip_sheet_entry_id' => $this->entry->id,
+            'dor_date' => '2026-09-09',
+        ]);
+
+        $this->assertSame([$this->entry->id], $method->invoke($controller, $request)->pluck('trip_sheet_entries.id')->all());
+        $outsideRange = Request::create('/trip-report/download', 'GET', ['date_from' => '2026-09-09', 'date_to' => '2026-09-09']);
+        $this->assertCount(0, $method->invoke($controller, $outsideRange)->get());
     }
 
     public function test_route_falls_back_to_trip_title_and_duty_never_uses_dor_text(): void

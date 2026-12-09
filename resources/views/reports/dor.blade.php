@@ -19,6 +19,7 @@
                 <div class="main-table-container report-bn">
                     <form id="dorReportFilterForm" action="{{ route('reports.dor.index') }}" method="GET">
                         <input type="hidden" name="generate" value="1">
+                        <input type="hidden" name="columns_present" value="1">
                         <div class="row ">
                             <div class="col-lg-2 col-md-4 mb-3">
                                 <div class="o-f-inp">
@@ -94,7 +95,7 @@
                                     <div id="selectedDorColumnsInputs"></div>
                                     <div class="dor-column-picker">
                                         <div>
-                                            <strong id="selectedDorColumnsCount">{{ count($selectedColumns) ?: count($dorColumns) }}</strong>
+                                            <strong id="selectedDorColumnsCount">{{ count($selectedColumns) }}</strong>
                                             <span>columns selected</span>
                                         </div>
                                         <button type="button" class="" data-bs-toggle="modal"
@@ -156,7 +157,7 @@
                                 <label class="dor-column-option">
                                     <input type="checkbox" class="dor-column-check" value="{{ $value }}"
                                         data-label="{{ $label }}"
-                                        @checked(empty($selectedColumns) || in_array($value, $selectedColumns, true))>
+                                        @checked(in_array($value, $selectedColumns, true))>
                                     <span>{{ $label }}</span>
                                 </label>
                             @endforeach
@@ -176,6 +177,20 @@
                 var reportModal = new bootstrap.Modal(document.getElementById('dorReportModal'));
                 var form = $('#dorReportFilterForm');
                 var filters = $('#date_from, #date_to, #depot_id, #trip_id, #vehicle_id, #driver_profile_id');
+                var columnStorageKey = 'dor-report-columns-{{ auth()->id() }}';
+
+                if (!window.location.search.includes('columns_present=')) {
+                    try {
+                        var savedColumns = JSON.parse(localStorage.getItem(columnStorageKey));
+                        if (Array.isArray(savedColumns)) {
+                            $('.dor-column-check').each(function () {
+                                $(this).prop('checked', savedColumns.includes($(this).val()));
+                            });
+                        }
+                    } catch (error) {
+                        // Use the default selection when storage is unavailable.
+                    }
+                }
 
                 $('.select2-filter').select2({
                     width: '100%',
@@ -190,6 +205,11 @@
                             label: $(this).data('label')
                         };
                     }).get();
+                    try {
+                        localStorage.setItem(columnStorageKey, JSON.stringify(selected.map(function (column) { return column.value; })));
+                    } catch (error) {
+                        // Column selection still works for this page when storage is unavailable.
+                    }
 
                     $('#selectedDorColumnsInputs').html(selected.map(function (column) {
                         return '<input type="hidden" name="columns[]" value="' + column.value + '">';

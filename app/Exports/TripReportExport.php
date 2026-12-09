@@ -168,7 +168,7 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
         return [
             $serial,
             $this->cell($dor?->depot_name ?: $trip?->depot?->name),
-            $this->cell($dor?->dor_date?->format('d-m-Y') ?: $entry->sheet?->date?->format('d-m-Y')),
+            $this->cell($entry->sheet?->date?->format('d-m-Y') ?: $dor?->dor_date?->format('d-m-Y')),
             $this->cell($dor?->bus_no ?: $vehicle?->vehicle_no),
             $this->cell($dor?->duty ?: $trip?->trip_title),
             $this->cell($entry->service_code),
