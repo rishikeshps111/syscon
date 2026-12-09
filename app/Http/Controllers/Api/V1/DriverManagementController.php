@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\DriverManagementResource;
 use App\Models\DriverDocument;
 use App\Models\DriverProfile;
+use App\Models\EmployeeIncident;
 use App\Models\GeneratedHrLetter;
 use App\Models\User;
 use App\Support\HrLetterPdf;
@@ -109,6 +110,28 @@ class DriverManagementController extends Controller
             ]);
 
         return response()->json(['success' => true, 'data' => $documents]);
+    }
+
+    public function incidents(Request $request, User $driver): JsonResponse
+    {
+        $this->accessibleDriver($request, $driver);
+        $filters = $request->validate(['per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
+        $page = EmployeeIncident::query()->where('user_id', $driver->id)
+            ->with(['tripEntry:id,code', 'creator:id,name'])
+            ->orderByDesc('incident_date')->orderByDesc('id')
+            ->paginate($filters['per_page'] ?? 10);
+        $page->through(fn (EmployeeIncident $incident) => EmployeeIncidentController::incidentData($incident));
+
+        return response()->json(['success' => true, 'data' => $page]);
+    }
+
+    public function showIncident(Request $request, User $driver, EmployeeIncident $incident): JsonResponse
+    {
+        $this->accessibleDriver($request, $driver);
+        abort_unless($incident->user_id === $driver->id, 404);
+        $incident->load(['tripEntry:id,code', 'creator:id,name']);
+
+        return response()->json(['success' => true, 'data' => EmployeeIncidentController::incidentData($incident)]);
     }
 
     public function previewDocument(Request $request, User $driver, DriverDocument $document)

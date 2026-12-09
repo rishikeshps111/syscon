@@ -34,6 +34,10 @@
     {
       "key": "driverLetterId",
       "value": ""
+    },
+    {
+      "key": "driverIncidentId",
+      "value": ""
     }
   ],
   "item": [
@@ -377,6 +381,63 @@
           ]
         },
         "description": "Downloads the same QR as an SVG file."
+      }
+    },
+    {
+      "name": "List Driver Incidents",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/drivers/{{driverId}}/incidents",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "drivers",
+            "{{driverId}}",
+            "incidents"
+          ]
+        },
+        "description": "Paginated incidents including remarks. Supports per_page and page."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const incidents = pm.response.json().data.data;",
+              "  if (incidents.length) pm.collectionVariables.set('driverIncidentId', incidents[0].id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "View Driver Incident",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/drivers/{{driverId}}/incidents/{{driverIncidentId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "drivers",
+            "{{driverId}}",
+            "incidents",
+            "{{driverIncidentId}}"
+          ]
+        },
+        "description": "Individual incident including remarks."
       }
     }
   ]

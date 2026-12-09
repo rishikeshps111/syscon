@@ -43,6 +43,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('/staff', [StaffController::class, 'index'])->name('staff.index');
         Route::get('/staff/designations', [StaffController::class, 'designations'])->name('staff.designations');
+        Route::get('/staff/{staff}/incidents', [StaffController::class, 'incidents'])->name('staff.incidents');
+        Route::get('/staff/{staff}/incidents/{incident}', [StaffController::class, 'showIncident'])->name('staff.incidents.show');
         Route::get('/staff/{staff}/documents', [StaffController::class, 'documents'])->name('staff
         .documents');
         Route::get('/staff/{staff}/documents/{document}/preview', [StaffController::class, 'previewDocument'])->name('staff.documents.preview');
@@ -55,6 +57,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('/drivers', [DriverManagementController::class, 'index'])->name('drivers.index');
         Route::get('/drivers/filter-options', [DriverManagementController::class, 'filterOptions'])->name('drivers.filter-options');
+        Route::get('/drivers/{driver}/incidents', [DriverManagementController::class, 'incidents'])->name('drivers.incidents');
+        Route::get('/drivers/{driver}/incidents/{incident}', [DriverManagementController::class, 'showIncident'])->name('drivers.incidents.show');
         Route::get('/drivers/{driver}/documents', [DriverManagementController::class, 'documents'])->name('drivers.documents');
         Route::get('/drivers/{driver}/documents/{document}/preview', [DriverManagementController::class, 'previewDocument'])->name('drivers.documents.preview');
         Route::get('/drivers/{driver}/documents/{document}/download', [DriverManagementController::class, 'downloadDocument'])->name('drivers.documents.download');

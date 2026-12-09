@@ -3,6 +3,7 @@
 use App\Models\Depot;
 use App\Models\BranchLocation;
 use App\Models\DriverDocument;
+use App\Models\EmployeeIncident;
 use App\Models\Designation;
 use App\Models\Department;
 use App\Models\District;
@@ -61,6 +62,62 @@ function directoryToken(User $user, string $ability = 'type:staff'): string
 {
     return $user->createToken('Staff App', [$ability])->plainTextToken;
 }
+
+function directoryIncident(User $person, string $date, string $remarks): EmployeeIncident
+{
+    return EmployeeIncident::create([
+        'user_id' => $person->id, 'incident_date' => $date, 'title' => 'Service issue',
+        'issue_label' => 'Other', 'remarks' => $remarks,
+    ]);
+}
+
+it('lists and shows depot staff incidents with remarks and pagination', function () {
+    $depot = directoryDepot('A');
+    $otherDepot = directoryDepot('B');
+    $caller = directoryStaff($depot, 'Caller');
+    $caller->forceFill(['staff_api_enabled' => true])->save();
+    $person = directoryStaff($depot, 'Person');
+    $remote = directoryStaff($otherDepot, 'Remote');
+    $older = directoryIncident($person, '2026-01-01', 'Older remark');
+    $newer = directoryIncident($person, '2026-02-01', 'Newer remark');
+    $foreign = directoryIncident($remote, '2026-03-01', 'Private remark');
+
+    $this->withToken(directoryToken($caller))->getJson('/api/v1/staff/'.$person->id.'/incidents?per_page=1')
+        ->assertOk()->assertJsonPath('success', true)->assertJsonPath('data.total', 2)
+        ->assertJsonPath('data.data.0.id', $newer->id)
+        ->assertJsonPath('data.data.0.remarks', 'Newer remark');
+    $this->getJson('/api/v1/staff/'.$person->id.'/incidents?per_page=1&page=2')
+        ->assertOk()->assertJsonPath('data.data.0.id', $older->id);
+    $this->getJson('/api/v1/staff/'.$person->id.'/incidents/'.$newer->id)
+        ->assertOk()->assertJsonPath('data.remarks', 'Newer remark');
+    $this->getJson('/api/v1/staff/'.$person->id.'/incidents/'.$foreign->id)->assertNotFound();
+    $this->getJson('/api/v1/staff/'.$remote->id.'/incidents')->assertNotFound();
+    $this->getJson('/api/v1/staff/'.$remote->id.'/incidents/'.$foreign->id)->assertNotFound();
+    $this->getJson('/api/v1/staff/'.$person->id.'/incidents/999999')->assertNotFound();
+});
+
+it('lists and shows depot driver incidents with remarks and denies invalid tokens', function () {
+    $depot = directoryDepot('A');
+    $otherDepot = directoryDepot('B');
+    $caller = directoryStaff($depot, 'Caller');
+    $caller->forceFill(['staff_api_enabled' => true])->save();
+    $driver = directoryDriver($depot, 'Local Driver');
+    $remote = directoryDriver($otherDepot, 'Remote Driver');
+    $incident = directoryIncident($driver, '2026-02-01', 'Driver remark');
+    $foreign = directoryIncident($remote, '2026-02-02', 'Private remark');
+
+    $this->withToken(directoryToken($caller))->getJson('/api/v1/drivers/'.$driver->id.'/incidents')
+        ->assertOk()->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.remarks', 'Driver remark');
+    $this->getJson('/api/v1/drivers/'.$driver->id.'/incidents/'.$incident->id)
+        ->assertOk()->assertJsonPath('data.remarks', 'Driver remark');
+    $this->getJson('/api/v1/drivers/'.$driver->id.'/incidents/'.$foreign->id)->assertNotFound();
+    $this->getJson('/api/v1/drivers/'.$remote->id.'/incidents')->assertNotFound();
+    $this->getJson('/api/v1/drivers/'.$remote->id.'/incidents/'.$foreign->id)->assertNotFound();
+    $this->withToken(directoryToken($caller, 'type:driver'))
+        ->getJson('/api/v1/drivers/'.$driver->id.'/incidents')->assertForbidden();
+    $this->getJson('/api/v1/staff/'.$caller->id.'/incidents')->assertForbidden();
+});
 
 it('lists and filters only Staff in the token holders depot', function () {
     $depot = directoryDepot('A');

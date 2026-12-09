@@ -58,6 +58,10 @@
     {
       "key": "driverLetterId",
       "value": ""
+    },
+    {
+      "key": "staffIncidentId",
+      "value": ""
     }
   ],
   "item": [
@@ -803,6 +807,63 @@
           }
         }
       ]
+    },
+    {
+      "name": "List Staff Incidents",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/staff/{{staffId}}/incidents",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "staff",
+            "{{staffId}}",
+            "incidents"
+          ]
+        },
+        "description": "Paginated incidents including remarks. Supports per_page and page."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const incidents = pm.response.json().data.data;",
+              "  if (incidents.length) pm.collectionVariables.set('staffIncidentId', incidents[0].id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "View Staff Incident",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/staff/{{staffId}}/incidents/{{staffIncidentId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "staff",
+            "{{staffId}}",
+            "incidents",
+            "{{staffIncidentId}}"
+          ]
+        },
+        "description": "Individual incident including remarks."
+      }
     }
   ]
 }

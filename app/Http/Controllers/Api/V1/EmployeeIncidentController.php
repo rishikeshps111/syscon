@@ -59,7 +59,7 @@ class EmployeeIncidentController extends Controller
         return $query;
     }
 
-    private function incidentData(EmployeeIncident $incident): array
+    public static function incidentData(EmployeeIncident $incident): array
     {
         return [
             'id' => $incident->id,

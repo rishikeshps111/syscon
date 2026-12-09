@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\StaffResource;
 use App\Models\Designation;
+use App\Models\EmployeeIncident;
 use App\Models\GeneratedHrLetter;
 use App\Models\StaffDocument;
 use App\Models\User;
@@ -101,6 +102,28 @@ class StaffController extends Controller
             ->map(fn (StaffDocument $document) => $this->documentData($document));
 
         return response()->json(['success' => true, 'data' => $documents]);
+    }
+
+    public function incidents(Request $request, User $staff): JsonResponse
+    {
+        $this->accessibleStaff($request, $staff);
+        $filters = $request->validate(['per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
+        $page = EmployeeIncident::query()->where('user_id', $staff->id)
+            ->with(['tripEntry:id,code', 'creator:id,name'])
+            ->orderByDesc('incident_date')->orderByDesc('id')
+            ->paginate($filters['per_page'] ?? 10);
+        $page->through(fn (EmployeeIncident $incident) => EmployeeIncidentController::incidentData($incident));
+
+        return response()->json(['success' => true, 'data' => $page]);
+    }
+
+    public function showIncident(Request $request, User $staff, EmployeeIncident $incident): JsonResponse
+    {
+        $this->accessibleStaff($request, $staff);
+        abort_unless($incident->user_id === $staff->id, 404);
+        $incident->load(['tripEntry:id,code', 'creator:id,name']);
+
+        return response()->json(['success' => true, 'data' => EmployeeIncidentController::incidentData($incident)]);
     }
 
     public function previewDocument(Request $request, User $staff, StaffDocument $document)
