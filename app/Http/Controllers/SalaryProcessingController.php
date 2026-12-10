@@ -392,7 +392,7 @@ class SalaryProcessingController extends Controller implements HasMiddleware
                 return null;
             }
             $roleName = $role->name;
-            $split = $this->salarySplit($user, $roleName, $start->toDateString());
+            $split = $this->salarySplit($user, $roleName);
             $earningSplit = collect($split)->where('type', 'earning')->values();
             $incentive = 0;
             $grossSalary = $this->grossSalary($user, $earningSplit->all());
@@ -438,6 +438,7 @@ class SalaryProcessingController extends Controller implements HasMiddleware
                 'salary_day_rate' => $dailySalary,
                 'incentive' => $incentive,
                 'salary_split' => collect($split)->values()->all(),
+                'missing_salary_template' => $split === [],
                 'calendar_days' => $workingDays,
             ];
 
@@ -461,18 +462,17 @@ class SalaryProcessingController extends Controller implements HasMiddleware
         return $page === null ? $query->get($columns) : $query->simplePaginate(10, $columns, 'page', $page);
     }
 
-    private function salarySplit(User $user, string $roleName, string $periodStart): array
+    private function salarySplit(User $user, string $roleName): array
     {
         $designationId = $this->employeeProfile($user, $roleName)?->designation_id;
         $components = SalaryComponents::forRole($roleName, $designationId);
-        $amounts = SalaryComponents::valuesForPeriod($user, $periodStart);
 
         return $components
             ->map(fn ($component) => [
                 'id' => $component->id,
                 'name' => $component->component_name,
                 'type' => $component->type,
-                'amount' => (float) ($amounts->get($component->id) ?? $component->template_default_amount ?? 0),
+                'amount' => (float) $component->template_default_amount,
                 'selected' => true,
             ])
             ->values()

@@ -7,6 +7,7 @@ use App\Jobs\DeliverAppNotification;
 use App\Models\AppNotification;
 use App\Models\SalaryRevision;
 use App\Models\SalaryTemplate;
+use App\Http\Controllers\SalaryProcessingController;
 use App\Models\User;
 use App\Services\SalaryTemplateChangeNotifier;
 use App\Support\SalaryComponents;
@@ -24,6 +25,41 @@ class PushNotificationTest extends TestCase
 {
     private User $actor;
     private User $staff;
+
+    public function test_new_payroll_uses_template_amount_instead_of_employee_value_or_published_revision(): void
+    {
+        DB::table('salary_template_items')->where('salary_template_id', 1)->update(['amount' => 12000]);
+        DB::table('user_salary_component_values')->where('user_id', $this->staff->id)->update(['amount' => 11000]);
+        $revision = SalaryRevision::create(['type' => 'percentage', 'effective_month' => '2026-12-01',
+            'status' => 'published', 'created_by' => $this->actor->id, 'published_at' => now()]);
+        $revision->items()->create(['user_id' => $this->staff->id, 'salary_component_id' => 1,
+            'old_amount' => 11000, 'new_amount' => 13000]);
+
+        $method = new \ReflectionMethod(SalaryProcessingController::class, 'salarySplit');
+        $split = $method->invoke(new SalaryProcessingController(), $this->staff, 'Staff');
+
+        $this->assertCount(1, $split);
+        $this->assertSame(12000.0, $split[0]['amount']);
+    }
+
+    public function test_new_payroll_uses_matching_designation_template_for_shared_component(): void
+    {
+        DB::table('designations')->insert(['id' => 2, 'name' => 'Manager']);
+        DB::table('salary_templates')->insert(['id' => 2, 'role_id' => Role::findByName('Staff', 'web')->id,
+            'designation_id' => 2]);
+        DB::table('salary_template_items')->insert(['salary_template_id' => 2, 'salary_component_id' => 1,
+            'amount' => 18000]);
+        $other = User::factory()->create();
+        $other->assignRole('Staff');
+        DB::table('staff_profiles')->insert(['user_id' => $other->id, 'depot_id' => 1, 'designation_id' => 2]);
+
+        $method = new \ReflectionMethod(SalaryProcessingController::class, 'salarySplit');
+
+        $this->assertSame(10000.0, $method->invoke(new SalaryProcessingController(), $this->staff, 'Staff')[0]['amount']);
+        $this->assertSame(18000.0, $method->invoke(new SalaryProcessingController(), $other, 'Staff')[0]['amount']);
+        DB::table('staff_profiles')->where('user_id', $other->id)->update(['designation_id' => 999]);
+        $this->assertSame([], $method->invoke(new SalaryProcessingController(), $other->fresh(), 'Staff'));
+    }
 
     protected function setUp(): void
     {
