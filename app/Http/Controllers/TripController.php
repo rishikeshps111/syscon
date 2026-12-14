@@ -246,12 +246,6 @@ class TripController extends Controller implements HasMiddleware
         $summary = $rescheduler->summary;
         $message = 'Trip updated successfully. Duties moved: '.$summary['moved'].', generated: '.$summary['generated']
             .', removed: '.$summary['removed'].'. Rosters generated: '.$summary['rosters'].'.';
-        $serviceSummary = $rescheduler->serviceSummary;
-        $message .= ' SER codes updated: '.$serviceSummary['updated'].'.';
-        if ($serviceSummary['protected'] || $serviceSummary['unrecognized']) {
-            $message .= ' Historical SER codes retained: '.$serviceSummary['protected']
-                .'; custom or unrecognized codes retained: '.$serviceSummary['unrecognized'].'.';
-        }
 
         if (! $request->expectsJson() && ! $request->ajax()) {
             return redirect()->route('trips.index')->with('success', $message);
@@ -261,7 +255,6 @@ class TripController extends Controller implements HasMiddleware
             'success' => true,
             'message' => $message,
             'date_summary' => $summary,
-            'service_summary' => $serviceSummary,
             'data' => $trip->fresh(),
         ]);
     }
@@ -2065,6 +2058,7 @@ class TripController extends Controller implements HasMiddleware
         $sheet->getStyle("A1:{$lastColumn}7")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
         $sheet->getStyle("A4:{$lastColumn}7")->getFont()->setBold(true);
         $sheet->getStyle("A4:{$lastColumn}7")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFD9EAF7');
+        $sheet->getStyle("B5:{$lastColumn}5")->getNumberFormat()->setFormatCode('@');
         $sheet->getColumnDimension('A')->setWidth(24);
         for ($index = 2; $index <= $totalTrips + 1; $index++) {
             $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($index))->setWidth(13);
@@ -2163,12 +2157,12 @@ class TripController extends Controller implements HasMiddleware
 
         for ($tripIndex = 1; $tripIndex <= $totalTrips; $tripIndex++) {
             $column = Coordinate::stringFromColumnIndex($tripIndex + 1);
-            $serviceCode = app(\App\Services\TripServiceCodes::class)->format($trip, $tripIndex);
+            $serviceCode = trim((string) $sheet->getCell("{$column}5")->getValue());
             if ((int) $sheet->getCell("{$column}4")->getValue() !== $tripIndex) {
                 $errors[] = "{$column}4 must contain serial number {$tripIndex}.";
             }
-            if (trim((string) $sheet->getCell("{$column}5")->getValue()) !== $serviceCode) {
-                $errors[] = "{$column}5 must contain {$serviceCode}.";
+            if ($serviceCode === '' || mb_strlen($serviceCode) > 255) {
+                $errors[] = "{$column}5 must contain a service code of at most 255 characters.";
             }
             if (trim((string) $sheet->getCell("{$column}6")->getValue()) !== (string) ($trip->tripNature?->title ?: '')) {
                 $errors[] = "{$column}6 must contain the configured trip nature.";

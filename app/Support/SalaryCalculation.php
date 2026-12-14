@@ -11,9 +11,10 @@ class SalaryCalculation
     public static function esicContributions(float $fixedGross, float $earnedGross): array
     {
         $eligible = $fixedGross <= 21000;
+        $employeeEsi = $earnedGross * .0075;
 
         return [
-            'esi' => $eligible ? round($earnedGross * .0075) : 0.0,
+            'esi' => $eligible ? (float) (floor($employeeEsi * 100 + 1e-9) > floor($employeeEsi) * 100 ? floor($employeeEsi) + 1 : floor($employeeEsi)) : 0.0,
             'employer_esi' => $eligible ? round($earnedGross * .0325, 2) : 0.0,
         ];
     }

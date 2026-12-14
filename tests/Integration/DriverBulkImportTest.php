@@ -24,7 +24,7 @@ class DriverBulkImportTest extends TestCase
         Schema::create('driver_profiles', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id');
-            foreach (['aadhaar_number', 'license_number', 'badge_number', 'salary', 'uan'] as $field) {
+            foreach (['aadhaar_number', 'license_number', 'badge_number', 'batch', 'salary', 'uan'] as $field) {
                 $table->string($field)->nullable();
             }
             $table->timestamps();
@@ -72,7 +72,7 @@ class DriverBulkImportTest extends TestCase
         $this->assertSame('15-06-1990', $config['sample'][$dobIndex]);
         foreach ([false, true] as $withDob) {
             $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet;
-            $headers = $withDob ? $config['headers'] : array_values(array_diff($config['headers'], ['date_of_birth', 'uan']));
+            $headers = $withDob ? array_values(array_diff($config['headers'], ['batch'])) : array_values(array_diff($config['headers'], ['date_of_birth', 'uan', 'batch']));
             $sample = array_map(fn ($header) => $config['sample'][array_search($header, $config['headers'], true)], $headers);
             $book->getActiveSheet()->fromArray([$headers, $sample]);
             $path = tempnam(sys_get_temp_dir(), 'driver-dob-');
@@ -94,6 +94,7 @@ class DriverBulkImportTest extends TestCase
                     $this->assertSame(1, $response['total']);
                     $row = $session->get('bulk_import.'.$response['token'])['rows'][0]['data'];
                     $this->assertSame('15-06-1990', $row['date_of_birth']);
+                    $this->assertArrayNotHasKey('batch', $row);
                 }
             } finally {
                 unlink($path);
@@ -124,6 +125,25 @@ class DriverBulkImportTest extends TestCase
             [, $errors] = $this->validateImport([['line' => 2, 'data' => $data]]);
             $this->assertStringContainsString('date of birth field is required', implode(' ', $errors));
         }
+    }
+
+    public function test_driver_batch_is_saved_by_form_and_import_update(): void
+    {
+        Schema::create('salary_components', fn (Blueprint $table) => $table->id());
+        $user = $this->driver();
+        $controller = new \App\Http\Controllers\DriverManagementController;
+        $profileData = new \ReflectionMethod($controller, 'profileData');
+        $user->driverProfile()->update($profileData->invoke($controller, ['batch' => 'Batch A']));
+        $this->assertSame('Batch A', $user->driverProfile->fresh()->batch);
+
+        $import = new BulkImportController;
+        (new \ReflectionMethod($import, 'updateImportedDriver'))->invoke($import, [
+            '_driver_user_id' => $user->id, 'batch' => 'Batch B',
+        ]);
+        $this->assertSame('Batch B', $user->driverProfile->fresh()->batch);
+
+        $user->driverProfile()->update($profileData->invoke($controller, ['batch' => null]));
+        $this->assertNull($user->driverProfile->fresh()->batch);
     }
 
     public function test_driver_dob_form_validation_and_profile_creation_editing_and_clearing(): void

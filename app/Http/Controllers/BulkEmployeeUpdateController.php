@@ -46,7 +46,7 @@ class BulkEmployeeUpdateController extends BulkImportController
         'medical_fitness_expiry', 'police_verification_status', 'verification_status',
     ];
 
-    private const DRIVER = ['license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'wc_policy'];
+    private const DRIVER = ['license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'batch', 'wc_policy'];
 
     private function rolesFor(string $module): array
     {

@@ -419,6 +419,12 @@
                                         @enderror
                                     </div>
                                     <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="batch">Batch</label>
+                                        <input type="text" id="batch" name="batch" class="form-control shadow-none"
+                                            value="{{ old('batch', $profile->batch ?? '') }}" maxlength="100">
+                                        @error('batch')<span class="text-danger">{{ $message }}</span>@enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
                                         <label for="uan">UAN</label>
                                         <input type="text" id="uan" name="uan" class="form-control shadow-none"
                                             value="{{ old('uan', $profile->uan ?? '') }}">

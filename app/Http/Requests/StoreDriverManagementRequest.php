@@ -78,6 +78,7 @@ class StoreDriverManagementRequest extends FormRequest
 
             'employment_type' => ['required', Rule::in(array_keys(DriverProfile::EMPLOYMENT_TYPES))],
             'joining_date' => ['required', 'date'],
+            'batch' => ['nullable', 'string', 'max:100'],
             'uan' => ['nullable', 'string', 'max:50'],
             'wc_policy' => ['required', 'string', 'max:100'],
             'pan_number' => ['required', 'string', 'max:20'],

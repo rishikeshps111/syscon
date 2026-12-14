@@ -18,6 +18,9 @@ class WageRegister
         if (in_array($column, self::QUANTITY_COLUMNS, true) && is_numeric($value)) {
             return ShiftQuantity::format($value);
         }
+        if ($column === 61 && is_numeric($value)) {
+            return number_format((float) $value, 2);
+        }
 
         return is_float($value) ? number_format($value, 0) : (string) $value;
     }

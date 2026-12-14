@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'badge_number',
     'badge_issue_date',
     'employment_type',
+    'batch',
     'joining_date',
     'uan',
     'wc_policy',

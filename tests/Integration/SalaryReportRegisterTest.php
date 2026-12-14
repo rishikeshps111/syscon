@@ -233,8 +233,8 @@ class SalaryReportRegisterTest extends TestCase
             $sync->invoke($controller, $payroll, $data + ['items' => [$manual + ['user_id' => $item->user_id,
                 'selected_components' => [1, 2, 3], 'unauthorized_leaves' => 0]]]);
             $saved = $item->fresh();
-            $this->assertSame('433.00', $saved->employer_esi);
-            $this->assertSame(433.0, \App\Support\WageRegister::row($saved, 0)[61]);
+            $this->assertSame('433.33', $saved->employer_esi);
+            $this->assertSame(433.33, \App\Support\WageRegister::row($saved, 0)[61]);
             $this->assertEquals($values[4], $saved->total_deduction);
             $this->assertEquals($values[5], $saved->net_total);
             $this->assertSame($saved->net_total, $saved->net_salary);
@@ -260,10 +260,10 @@ class SalaryReportRegisterTest extends TestCase
             $register = \App\Support\WageRegister::row($saved, 0);
             $this->assertSame($expectedEsi, $register[52]);
         }
-        // Employer contributions round to whole rupees and preserve zero without changing take-home pay.
-        foreach ([[['employer_esi' => 321.45], 321.0], [[], 321.0], [['employer_esi' => 321.50], 322.0], [['employer_esi' => 0], 0.0],
-            [[], 0.0], [['employer_esi' => 999999, 'recalculate_employer_esi' => true], 433.0],
-            [['employer_esi' => 321.45], 321.0]] as [$input, $expectedEmployerEsi]) {
+        // Employer contributions retain paise and preserve zero without changing take-home pay.
+        foreach ([[['employer_esi' => 321.45], 321.45], [[], 321.45], [['employer_esi' => 321.50], 321.50], [['employer_esi' => 0], 0.0],
+            [[], 0.0], [['employer_esi' => 999999, 'recalculate_employer_esi' => true], 433.33],
+            [['employer_esi' => 321.45], 321.45]] as [$input, $expectedEmployerEsi]) {
             $sync->invoke($controller, $payroll, $data + ['items' => [$input + ['user_id' => $item->user_id,
                 'selected_components' => [1, 2, 3], 'unauthorized_leaves' => 0]]]);
             $saved = $item->fresh();
@@ -273,8 +273,9 @@ class SalaryReportRegisterTest extends TestCase
             $this->assertSame('12353.33', $saved->net_total);
             $row = (new \ReflectionMethod($controller, 'storedRow'))->invoke($controller, $saved);
             $html = view('salary-processing.partials.rows', ['rows' => [$row]])->render();
-            $this->assertStringContainsString('name="items[0][employer_esi]" value="'.number_format($expectedEmployerEsi, 0, '.', '').'"', $html);
+            $this->assertStringContainsString('name="items[0][employer_esi]" value="'.number_format($expectedEmployerEsi, 2, '.', '').'"', $html);
             $this->assertSame($expectedEmployerEsi, \App\Support\WageRegister::row($saved, 0)[61]);
+            $this->assertSame(number_format($expectedEmployerEsi, 2), \App\Support\WageRegister::formatCell($expectedEmployerEsi, 61));
             $this->assertSame($expectedEmployerEsi, \App\Support\PaySlipData::build($payroll, $saved)['employer_esi']);
         }
         // A new employee row from a legacy payload still receives automatic ESI.
@@ -303,12 +304,12 @@ class SalaryReportRegisterTest extends TestCase
         $this->assertSame('0.00', $saved->pf);
         $this->assertSame('100.00', $saved->total_deduction);
         $this->assertSame('13233.33', $saved->net_total);
-        $this->assertSame('433.00', $saved->employer_esi);
-        $this->getJson('/salary-reports/'.$saved->id)->assertOk()->assertJsonPath('register.row.61', 433);
+        $this->assertSame('433.33', $saved->employer_esi);
+        $this->getJson('/salary-reports/'.$saved->id)->assertOk()->assertJsonPath('register.row.61', 433.33);
         $response = $this->get('/salary-reports/export?'.http_build_query($this->filters()))->assertOk();
         \PhpOffice\PhpSpreadsheet\Cell\Cell::setValueBinder(new \PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder());
         $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($response->baseResponse->getFile()->getPathname());
-        $this->assertEquals(433.0, $book->getActiveSheet()->getCell('BJ5')->getValue());
+        $this->assertEquals(433.33, $book->getActiveSheet()->getCell('BJ5')->getValue());
         $book->disconnectWorksheets();
 
         $register = \App\Support\WageRegister::row($saved, 0);

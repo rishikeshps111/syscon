@@ -81,6 +81,7 @@ class SalaryReportExport extends DefaultValueBinder implements FromArray, WithSt
         $sheet->getStyle("A3:BK{$last}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
         if ($last >= 5) {
             $sheet->getStyle("V5:BJ{$last}")->getNumberFormat()->setFormatCode('#,##0');
+            $sheet->getStyle("BJ5:BJ{$last}")->getNumberFormat()->setFormatCode('#,##0.00');
             foreach ($this->report['rows'] as $index => $row) {
                 foreach (WageRegister::QUANTITY_COLUMNS as $column) {
                     $cell = Coordinate::stringFromColumnIndex($column + 1).($index + 5);

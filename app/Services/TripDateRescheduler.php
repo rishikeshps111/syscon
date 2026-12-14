@@ -11,7 +11,6 @@ use Illuminate\Validation\ValidationException;
 class TripDateRescheduler
 {
     public array $summary = ['moved' => 0, 'generated' => 0, 'removed' => 0, 'rosters' => 0];
-    public array $serviceSummary = ['updated' => 0, 'protected' => 0, 'unrecognized' => 0];
 
     public function update(Trip $trip, array $data): Trip
     {
@@ -20,18 +19,14 @@ class TripDateRescheduler
             $trip = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
             $oldFrom = $trip->from_date?->toDateString();
             $oldTo = $trip->to_date?->toDateString();
-            $codes = app(TripServiceCodes::class);
-            $oldPrefix = trim((string) $trip->serviceCode?->title);
             $trip->fill($data);
-            $trip->unsetRelation('serviceCode');
-            $this->serviceSummary = $codes->synchronize($trip, $oldPrefix);
-            $this->reconcile($trip, $oldFrom, $oldTo, $data['updated_by'] ?? null, $oldPrefix);
+            $this->reconcile($trip, $oldFrom, $oldTo, $data['updated_by'] ?? null);
             $trip->save();
             return $trip;
         }, 3);
     }
 
-    private function reconcile(Trip $trip, ?string $oldFrom, ?string $oldTo, ?int $actorId, ?string $oldPrefix = null): void
+    private function reconcile(Trip $trip, ?string $oldFrom, ?string $oldTo, ?int $actorId): void
     {
         $sheets = $trip->sheets()->orderBy('date')->lockForUpdate()->get();
         if ($sheets->isEmpty()) {
@@ -82,7 +77,7 @@ class TripDateRescheduler
                     $this->require(filled($sourceEntry->departure_time) && filled($sourceEntry->arrival_time) && filled($sourceEntry->service_code),
                         'The latest saved day needs service codes and departure/arrival times before generating dates.');
                     $entry = new TripSheetEntry;
-                    $entry->forceFill(['service_code' => app(TripServiceCodes::class)->copiedCode($trip, $sourceEntry, $oldPrefix)]
+                    $entry->forceFill(['service_code' => $sourceEntry->service_code]
                         + $sourceEntry->only(['side', 'trip_order_sequence_no', 'round_no',
                         'trip_nature', 'schedule_km', 'departure_time', 'arrival_time']) + [
                         'trip_sheet_id' => $sheet->id, 'status' => 'pending',

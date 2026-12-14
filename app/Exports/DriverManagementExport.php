@@ -47,6 +47,7 @@ class DriverManagementExport implements FromCollection, WithHeadings
                 'badge_issue_date' => $profile?->badge_issue_date?->format('d-m-Y'),
                 'employment_type' => $profile?->employment_type,
                 'joining_date' => $profile?->joining_date?->format('d-m-Y'),
+                'batch' => $profile?->batch,
                 'depot' => $profile?->depot?->name,
                 'branch' => $profile?->branchLocation?->name,
                 'account_number' => $profile?->account_number,

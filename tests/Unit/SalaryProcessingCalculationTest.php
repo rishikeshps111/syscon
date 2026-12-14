@@ -150,7 +150,7 @@ test('monthly gross determines tax and ESIC while fixed gross determines eligibi
     'above 15000' => [15001.0, 30.0, 15001.0, 150, 113.0],
     '20000 boundary' => [20000.0, 30.0, 20000.0, 150, 150.0],
     'above 20000' => [20001.0, 30.0, 20001.0, 200, 150.0],
-    'incentive crosses tax band' => [15000.0, 31.0, 15500.0, 150, 116.0],
+    'incentive crosses tax band' => [15000.0, 31.0, 15500.0, 150, 117.0],
     'extra duty increases earned gross ESI' => [20000.0, 33.0, 22000.0, 200, 165.0],
     'partial attendance reduces ESI' => [21000.0, 20.0, 14000.0, 0, 105.0],
     '30000 template earned as 20000' => [30000.0, 20.0, 20000.0, 150, 0.0],
@@ -158,7 +158,7 @@ test('monthly gross determines tax and ESIC while fixed gross determines eligibi
     'above 21000 ineligible' => [21001.0, 30.0, 21001.0, 200, 0.0],
     'zero attendance means zero ESI' => [20000.0, 0.0, 0.0, 0, 0.0],
     'partial attendance 20000 template' => [20000.0, 20.0, 13333.33, 0, 100.0],
-    'below 21000 eligible' => [20999.0, 30.0, 20999.0, 200, 157.0],
+    'below 21000 eligible' => [20999.0, 30.0, 20999.0, 200, 158.0],
 ]);
 
 test('reopening historical payroll presents monthly gross without changing saved deductions', function () {
@@ -297,6 +297,17 @@ test('ESIC eligibility uses fixed gross while both contributions use earned gros
     [20000.0, 10000.0, 75.0, 325.0], [21000.0, 10000.0, 75.0, 325.0],
     [21001.0, 10000.0, 0.0, 0.0], [30000.0, 20000.0, 0.0, 0.0],
     [20000.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
-    [20000.0, 22000.0, 165.0, 715.0], [21000.0, 23100.0, 173.0, 750.75],
+    [20000.0, 22000.0, 165.0, 715.0], [21000.0, 23100.0, 174.0, 750.75],
     [20000.0, 13333.33, 100.0, 433.33],
+]);
+
+test('calculated employee ESI rises only when the fraction reaches one paisa', function (float $raw, float $expected) {
+    $contributions = \App\Support\SalaryCalculation::esicContributions(20000, $raw / .0075);
+
+    expect($contributions['esi'])->toBe($expected);
+})->with([
+    'whole rupee' => [50.0, 50.0],
+    'below one paisa' => [50.009, 50.0],
+    'one paisa' => [50.01, 51.0],
+    'above one paisa' => [50.011, 51.0],
 ]);

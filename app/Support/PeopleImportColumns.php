@@ -9,7 +9,7 @@ class PeopleImportColumns
         'alternate_phone', 'email', 'passcode', 'is_active', 'aadhaar_number', 'country',
         'state', 'district', 'location', 'pincode', 'address', 'license_number', 'license_type',
         'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'employment_type',
-        'joining_date', 'depot', 'branch', 'account_number', 'ifsc_code', 'emergency_contact_name',
+        'joining_date', 'batch', 'depot', 'branch', 'account_number', 'ifsc_code', 'emergency_contact_name',
         'emergency_country_code', 'emergency_contact_no', 'medical_fitness_date', 'medical_fitness_expiry',
         'police_verification_status', 'verification_status', 'uan', 'wc_policy', 'pan_number',
         'date_of_birth', 'bank_name', 'bank_branch', 'gender', 'marital_status', 'spouse_name',

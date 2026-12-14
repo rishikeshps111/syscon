@@ -33,8 +33,8 @@
             <tr class="slip-spacer"><td colspan="4"></td></tr>
             <tr><td colspan="2" rowspan="4" class="slip-employer-blank"></td><th class="slip-section slip-employer-label">Employer Contributions</th><th class="slip-section slip-amount">Amount</th></tr>
             <tr><td class="slip-employer-label">PF</td><td class="slip-amount">{{ $money($slip['employer_pf']) }}</td></tr>
-            <tr><td class="slip-employer-label">Employer ESIC</td><td class="slip-amount">{{ $money($slip['employer_esi']) }}</td></tr>
-            <tr class="slip-total"><td class="slip-employer-label">Total Employer Contribution</td><td class="slip-amount">{{ $money($slip['employer_total']) }}</td></tr>
+            <tr><td class="slip-employer-label">Employer ESIC</td><td class="slip-amount">{{ number_format((float) $slip['employer_esi'], 2) }}</td></tr>
+            <tr class="slip-total"><td class="slip-employer-label">Total Employer Contribution</td><td class="slip-amount">{{ number_format((float) $slip['employer_total'], 2) }}</td></tr>
             <tr class="slip-spacer"><td colspan="4"></td></tr>
             <tr class="slip-net"><td colspan="4">Net Salary - Rs. {{ $money($slip['net']) }}</td></tr>
             @if ($slip['policy'])

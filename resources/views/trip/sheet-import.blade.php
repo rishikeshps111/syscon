@@ -170,7 +170,7 @@
                     <p class="text-muted">
                         Trip metadata, service codes based on the trip’s selected service code, nature, kilometres per round, and round locations are generated
                         automatically.
-                        Only the time cells are left blank.
+                        Edit the SER service-code cells for each trip if needed, then fill the time cells.
                     </p>
                     <div class="btns-group-container">
                         <a href="{{ route('trips.sheet.sample-excel', $record->id) }}" class="exp-btn">
@@ -184,8 +184,7 @@
             <div class="col-lg-6 mb-3">
                 <div class="main-table-container h-100 font-para ">
                     <h5>2. Fill times and import</h5>
-                    <p class="text-muted">Do not change the title, code, metadata rows, service codes, columns, or route
-                        locations.</p>
+                    <p class="text-muted">You may edit the SER service-code cells. Keep the title, trip code, other metadata rows, columns, and route locations unchanged.</p>
                     <form class="js-loading-form" method="POST" action="{{ route('trips.sheet.import', $record->id) }}"
                         enctype="multipart/form-data">
                         @csrf

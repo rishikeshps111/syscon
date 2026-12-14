@@ -638,7 +638,7 @@
                         '<td class="text-center pf">' + displayMoney(row.pf) + '</td>' +
                         '<td class="text-center professional-tax">' + displayMoney(row.professional_tax) + '</td>' +
                         ['esi', 'tds', 'salary_advance', 'lwf', 'penalty'].map(function (field, i) {
-                            return '<td><input type="text" inputmode="numeric" pattern="[0-9]{1,10}([.][0-9]{1,2})?" maxlength="13" class="form-control manual-deduction" aria-label="' + ['ESI', 'TDS', 'Salary Advance', 'LWF', 'Penalty'][i] + '" name="items[' + index + '][' + field + ']" value="' + Math.round(Number(row[field] || 0)) + '">' + (field === 'esi' ? '<input type="hidden" class="recalculate-esi-flag" name="items[' + index + '][recalculate_esi]" value="0">' : '') + '</td>' + (field === 'esi' ? '<td><input type="text" inputmode="numeric" pattern="[0-9]{1,10}([.][0-9]{1,2})?" maxlength="13" class="form-control employer-esi" aria-label="ESIC Employer Contribution" name="items[' + index + '][employer_esi]" value="' + Math.round(Number(row.employer_esi || 0)) + '"><input type="hidden" class="recalculate-employer-esi-flag" name="items[' + index + '][recalculate_employer_esi]" value="0"></td>' : '');
+                            return '<td><input type="text" inputmode="numeric" pattern="[0-9]{1,10}([.][0-9]{1,2})?" maxlength="13" class="form-control manual-deduction" aria-label="' + ['ESI', 'TDS', 'Salary Advance', 'LWF', 'Penalty'][i] + '" name="items[' + index + '][' + field + ']" value="' + Math.round(Number(row[field] || 0)) + '">' + (field === 'esi' ? '<input type="hidden" class="recalculate-esi-flag" name="items[' + index + '][recalculate_esi]" value="0">' : '') + '</td>' + (field === 'esi' ? '<td><input type="text" inputmode="numeric" pattern="[0-9]{1,10}([.][0-9]{1,2})?" maxlength="13" class="form-control employer-esi" aria-label="ESIC Employer Contribution" name="items[' + index + '][employer_esi]" value="' + Number(row.employer_esi || 0).toFixed(2) + '"><input type="hidden" class="recalculate-employer-esi-flag" name="items[' + index + '][recalculate_employer_esi]" value="0"></td>' : '');
                         }).join('') +
                         '<td class="text-center total-deduction">' + displayMoney(row.total_deduction ?? row.deduction) + '<input type="hidden" class="deduction-input" name="items[' + index + '][deduction]" value="' + Number(row.deduction || 0).toFixed(2) + '"><input type="hidden" name="items[' + index + '][unauthorized_leaves]" value="' + Number(row.unpaid_leave_days || 0) + '"></td>' +
                         '<td class="text-center net-total">' + displayMoney(row.net_total ?? row.net_salary) + '</td>' +
@@ -771,6 +771,11 @@
                     input.value = String(Math.round(Number(numericDeductionValue(input.value)) || 0));
                 }
 
+                function calculatedEmployeeEsi(amount) {
+                    var rupees = Math.floor(amount);
+                    return Math.floor(amount * 100 + 1e-9) > rupees * 100 ? rupees + 1 : rupees;
+                }
+
                 $(document).on('blur', '.manual-deduction', function () {
                     roundDeductionInput(this);
                     recalculateManualDeductions($(this).closest('tr'));
@@ -779,10 +784,10 @@
                 function recalculateEmployeeEsi(row) {
                     var fixedGross = Number(row.data('basic') || 0);
                     var earnedGross = Number(row.data('total-earned') || 0);
-                    var amount = fixedGross <= 21000 ? Math.round(earnedGross * 0.0075) : 0;
+                    var amount = fixedGross <= 21000 ? calculatedEmployeeEsi(earnedGross * 0.0075) : 0;
                     row.find('input[name$="[esi]"]').val(String(amount));
                     row.find('.recalculate-esi-flag').val('1');
-                    row.find('.employer-esi').val(String(fixedGross <= 21000 ? Math.round(earnedGross * 0.0325) : 0));
+                    row.find('.employer-esi').val((fixedGross <= 21000 ? roundMoney(earnedGross * 0.0325) : 0).toFixed(2));
                     row.find('.recalculate-employer-esi-flag').val('1');
                     recalculateManualDeductions(row);
                 }
@@ -801,7 +806,7 @@
                 });
 
                 $(document).on('blur', '.employer-esi', function () {
-                    roundDeductionInput(this);
+                    this.value = (Number(numericDeductionValue(this.value)) || 0).toFixed(2);
                 });
 
                 $(document).on('click', '.view-split', function () {

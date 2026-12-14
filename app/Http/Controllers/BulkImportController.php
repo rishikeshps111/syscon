@@ -93,7 +93,7 @@ class BulkImportController extends Controller
             'csv_file' => ['required', 'file', 'mimes:xlsx,xls', 'extensions:xlsx,xls', 'max:5120'],
         ]);
 
-        $expectedHeaders = array_diff($config['headers'], in_array($module, ['drivers', 'staff', 'controllers', 'supervisors'], true) ? ['uan'] : []);
+        $expectedHeaders = array_diff($config['headers'], in_array($module, ['drivers', 'staff', 'controllers', 'supervisors'], true) ? ($module === 'drivers' ? ['uan', 'batch'] : ['uan']) : []);
         $file = $request->file('csv_file');
         [$rows, $readErrors] = in_array(Str::lower($file->getClientOriginalExtension()), ['xlsx', 'xls'], true)
             ? $this->readSpreadsheet($file->getRealPath(), $expectedHeaders)
@@ -707,6 +707,7 @@ class BulkImportController extends Controller
                 'badge_issue_date' => ['nullable', 'date'],
                 'employment_type' => ['required', Rule::in(array_keys(DriverProfile::EMPLOYMENT_TYPES))],
                 'joining_date' => ['required', 'date'],
+                'batch' => ['nullable', 'string', 'max:100'],
                 'branch_location_id' => ['required'],
                 'account_number' => ['required', 'max:50'],
                 'ifsc_code' => ['required', 'max:20'],
@@ -976,9 +977,9 @@ class BulkImportController extends Controller
                 'permission' => 'driver-management.create',
                 'index_route' => 'driver-management.index',
                 'headers' => PeopleImportColumns::DRIVERS,
-                'sample' => ['DRV-REF-001', 'Sample Driver', '+91', '9876543210', '', '', '', 'driver@example.com', '123456', 'yes', '123456789012', 'India', 'Maharashtra', 'Pune', 'Pune', '411001', 'Sample address', 'DL001', 'hmv', '01-01-2024', '01-01-2029', 'BADGE001', '01-01-2024', 'permanent', '01-01-2026', 'Central Depot', 'Main Branch', '1234567890', 'ABCD0001234', 'Contact Person', '+91', '9876543211', '01-01-2024', '01-01-2027', 'verified', 'verified', '100000000001', 'WC-001', 'ABCDE1234F', '15-06-1990', 'Sample Bank', 'Main Branch', 'male', 'married', 'Spouse Name', '', 'Scar on left hand', 'O+', ''],
+                'sample' => ['DRV-REF-001', 'Sample Driver', '+91', '9876543210', '', '', '', 'driver@example.com', '123456', 'yes', '123456789012', 'India', 'Maharashtra', 'Pune', 'Pune', '411001', 'Sample address', 'DL001', 'hmv', '01-01-2024', '01-01-2029', 'BADGE001', '01-01-2024', 'permanent', '01-01-2026', 'Batch A', 'Central Depot', 'Main Branch', '1234567890', 'ABCD0001234', 'Contact Person', '+91', '9876543211', '01-01-2024', '01-01-2027', 'verified', 'verified', '100000000001', 'WC-001', 'ABCDE1234F', '15-06-1990', 'Sample Bank', 'Main Branch', 'male', 'married', 'Spouse Name', '', 'Scar on left hand', 'O+', ''],
                 'unique_csv' => ['email', 'aadhaar_number', 'license_number'],
-                'profile_fields' => array_merge(['designation_id', 'alternate_country_code', 'alternate_phone', 'aadhaar_number', 'country', 'state_id', 'district_id', 'location_id', 'pincode', 'address', 'license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'employment_type', 'joining_date', 'depot_id', 'branch_location_id', 'account_number', 'ifsc_code', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'medical_fitness_date', 'medical_fitness_expiry', 'police_verification_status', 'verification_status', 'uan', 'wc_policy', 'pan_number', 'date_of_birth'], PeopleProfileDetails::FIELDS),
+                'profile_fields' => array_merge(['designation_id', 'alternate_country_code', 'alternate_phone', 'aadhaar_number', 'country', 'state_id', 'district_id', 'location_id', 'pincode', 'address', 'license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'employment_type', 'joining_date', 'batch', 'depot_id', 'branch_location_id', 'account_number', 'ifsc_code', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'medical_fitness_date', 'medical_fitness_expiry', 'police_verification_status', 'verification_status', 'uan', 'wc_policy', 'pan_number', 'date_of_birth'], PeopleProfileDetails::FIELDS),
             ],
             'housekeeping' => [
                 'label' => 'Housekeeping',
@@ -1056,7 +1057,7 @@ class BulkImportController extends Controller
         abort_unless(isset($configs[$module]), 404);
         $optional = match ($module) {
             'vehicles' => ['variant', 'capacity_seating', 'capacity_load', 'battery_capacity', 'range_km', 'engine_no', 'registration_date', 'registration_valid_upto', 'fitness_expiry', 'permit_expiry', 'insurance_expiry', 'pollution_expiry', 'gps_imei', 'remarks'],
-            'drivers' => ['uan', 'ref_code', 'alternate_country_code', 'alternate_phone', 'badge_issue_date', 'passcode', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'educational_qualification', 'blood_group', 'exit_date', 'medical_fitness_expiry'],
+            'drivers' => ['batch', 'uan', 'ref_code', 'alternate_country_code', 'alternate_phone', 'badge_issue_date', 'passcode', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'educational_qualification', 'blood_group', 'exit_date', 'medical_fitness_expiry'],
             'controllers', 'supervisors' => ['uan'],
             'housekeeping' => ['alternate_country_code', 'alternate_phone'],
             'staff' => ['uan', 'email', 'ref_code', 'educational_qualification', 'blood_group', 'exit_date'],
@@ -1104,6 +1105,7 @@ class BulkImportController extends Controller
             'pan_number' => 'PAN number, maximum 20 characters.',
             'date_of_joining' => $module === 'staff' ? 'Use dd-mm-yyyy.' : 'Use YYYY-MM-DD.',
             'joining_date' => $module === 'drivers' ? 'Use dd-mm-yyyy.' : 'Use YYYY-MM-DD.',
+            'batch' => 'Optional driver batch label or code, maximum 100 characters.',
             'uan' => 'Optional UAN, maximum 50 characters. A blank cell clears an existing UAN; an omitted column preserves it. Blank UAN means no PF on the next payroll save.',
             'wc_policy' => 'WC policy number or reference, maximum 100 characters.',
             'esic_wc' => 'ESIC/WC value, maximum 50 characters.',

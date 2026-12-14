@@ -673,7 +673,7 @@ class SalaryProcessingController extends Controller implements HasMiddleware
             'esi' => round($esi, 2),
             'employer_esi' => round(array_key_exists('employer_esi_override', $row)
                 ? (float) $row['employer_esi_override']
-                : $esic['employer_esi']),
+                : $esic['employer_esi'], 2),
             'total_deduction' => round($totalDeduction, 2),
             'net_total' => round($totalEarned - $totalDeduction, 2),
         ]);

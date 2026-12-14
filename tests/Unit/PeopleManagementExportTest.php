@@ -32,7 +32,7 @@ class PeopleManagementExportTest extends TestCase
             'license_number' => 'DL-1', 'license_type' => 'hmv', 'employment_type' => 'permanent',
             'issue_date' => '2024-01-02', 'expiry_date' => '2029-01-02', 'joining_date' => '2026-01-02',
             'badge_issue_date' => '2024-02-03', 'medical_fitness_date' => '2026-01-01',
-            'bank_name' => 'Example Bank', 'gender' => 'male']);
+            'bank_name' => 'Example Bank', 'gender' => 'male', 'batch' => 'Batch A']);
         $user->setRelation('driverProfile', $profile);
         $export = new DriverManagementExport($this->query($user));
         $this->assertSame(PeopleImportColumns::DRIVERS, $export->headings());
@@ -50,6 +50,7 @@ class PeopleManagementExportTest extends TestCase
         $this->assertSame('01-01-2026', $row['medical_fitness_date']);
         $this->assertSame('Example Bank', $row['bank_name']);
         $this->assertSame('male', $row['gender']);
+        $this->assertSame('Batch A', $row['batch']);
     }
 
     public function test_staff_export_matches_import_header_order_and_uses_importable_dates(): void

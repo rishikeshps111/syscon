@@ -26,7 +26,7 @@
                 @endif
             </td>
             @if ($field === 'esi')
-                <td><input type="text" inputmode="numeric" pattern="[0-9]{1,10}([.][0-9]{1,2})?" maxlength="13" class="form-control employer-esi" aria-label="ESIC Employer Contribution" name="items[{{ $index }}][employer_esi]" value="{{ number_format((float) ($row['employer_esi'] ?? 0), 0, '.', '') }}">
+                <td><input type="text" inputmode="numeric" pattern="[0-9]{1,10}([.][0-9]{1,2})?" maxlength="13" class="form-control employer-esi" aria-label="ESIC Employer Contribution" name="items[{{ $index }}][employer_esi]" value="{{ number_format((float) ($row['employer_esi'] ?? 0), 2, '.', '') }}">
                     <input type="hidden" class="recalculate-employer-esi-flag" name="items[{{ $index }}][recalculate_employer_esi]" value="0">
                 </td>
             @endif

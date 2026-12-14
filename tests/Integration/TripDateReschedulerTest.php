@@ -64,13 +64,26 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             $this->assertSame([1, 2, 1, 2], array_column($rows, 'round_no'));
             $this->assertSame('08:00', $rows[0]['departure_time']);
             $this->assertSame('12:00', $rows[3]['arrival_time']);
-            $sheet->setCellValue('B5', 'WRONG01');
+            $sheet->setCellValue('B5', 'CUSTOM-01');
             (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
-            try {
-                $readMethod->invoke($controller, $this->trip, $file);
-                $this->fail('Configured import accepted a stale SER prefix.');
-            } catch (ValidationException $exception) {
-                $this->assertStringContainsString('B5 must contain '.$prefix.'01', implode(' ', $exception->errors()['sheet_file']));
+            $rows = $readMethod->invoke($controller, $this->trip, $file);
+            $this->assertSame(['CUSTOM-01', 'CUSTOM-01', $prefix.'02', $prefix.'02'], array_column($rows, 'service_code'));
+            $request = \Illuminate\Http\Request::create('/', 'POST', ['overwrite_confirmed' => '1'], [], [
+                'sheet_file' => new \Illuminate\Http\UploadedFile($file, 'trip-sheet.xlsx', null, null, true),
+            ]);
+            $controller->importSheet($request, $this->trip);
+            $savedCodes = TripSheetEntry::whereHas('sheet', fn ($query) => $query->where('trip_id', $this->trip->id))
+                ->whereNotNull('trip_order_sequence_no')->orderBy('trip_order_sequence_no')->pluck('service_code')->all();
+            $this->assertSame(['CUSTOM-01', 'CUSTOM-01', $prefix.'02', $prefix.'02'], $savedCodes);
+            foreach (['', str_repeat('X', 256)] as $invalid) {
+                $sheet->setCellValue('B5', $invalid);
+                (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+                try {
+                    $readMethod->invoke($controller, $this->trip, $file);
+                    $this->fail('Configured import accepted an invalid SER value.');
+                } catch (ValidationException $exception) {
+                    $this->assertStringContainsString('B5 must contain a service code of at most 255 characters', implode(' ', $exception->errors()['sheet_file']));
+                }
             }
         } finally {
             $book->disconnectWorksheets();
@@ -102,14 +115,14 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         }
     }
 
-    public function test_trip_service_selection_change_updates_pending_ser_without_changing_roster_or_dates(): void
+    public function test_trip_service_selection_change_preserves_sheet_ser_without_changing_roster_or_dates(): void
     {
         $this->entry->update(['service_code' => 'ED007']);
         $newService = ServiceCode::create(['title' => 'ES', 'is_active' => true]);
         $beforeRoster = $this->roster->fresh()->getAttributes();
         app(TripDateRescheduler::class)->update($this->trip, ['service_code_id' => $newService->id]);
         $this->assertSame($newService->id, (int) $this->trip->fresh()->service_code_id);
-        $this->assertSame('ES007', $this->entry->fresh()->service_code);
+        $this->assertSame('ED007', $this->entry->fresh()->service_code);
         $this->assertSame($beforeRoster, $this->roster->fresh()->getAttributes());
         $this->assertSame('2026-11-14', $this->entry->fresh()->sheet->date->toDateString());
         $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
@@ -117,8 +130,7 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             'line' => 2, 'trip_code' => $this->entry->code, 'date' => '2026-11-14',
             'display_date' => '14-11-2026', 'service' => 'ED007', 'driver_name' => '', 'vehicle' => '', 'error' => null,
         ]);
-        $this->assertSame('issue', $preview['status']);
-        $this->assertStringContainsString('Date or Service Code does not match', $preview['reason']);
+        $this->assertNotSame('issue', $preview['status']);
     }
 
     public function test_ser_selection_and_correction_roll_back_when_date_move_has_conflicts(): void
@@ -139,7 +151,7 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         }
     }
 
-    public function test_controller_update_reports_ser_changes_and_retained_history_in_json(): void
+    public function test_controller_update_retains_sheet_service_codes_in_json(): void
     {
         Schema::create('routes', function (Blueprint $table) {
             $table->id();
@@ -165,35 +177,25 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         $response = (new TripController)->update($request, $this->trip);
         $json = $response->getData(true);
         $this->assertTrue($json['success']);
-        $this->assertSame(['updated' => 1, 'protected' => 1, 'unrecognized' => 1], $json['service_summary']);
-        $this->assertStringContainsString('SER codes updated: 1.', $json['message']);
-        $this->assertStringContainsString('Historical SER codes retained: 1; custom or unrecognized codes retained: 1.', $json['message']);
-        $this->assertSame('ES01', $this->entry->fresh()->service_code);
+        $this->assertArrayNotHasKey('service_summary', $json);
+        $this->assertStringNotContainsString('SER codes updated', $json['message']);
+        $this->assertSame('ED01', $this->entry->fresh()->service_code);
         $this->assertSame('ED02', $historical->fresh()->service_code);
         $this->assertSame('SPECIAL', $custom->fresh()->service_code);
         $this->assertSame($this->roster->id, $this->entry->rosters()->sole()->id);
     }
 
-    public function test_stale_confirmed_assignment_is_rejected_after_ser_selection_changes(): void
+    public function test_confirmed_assignment_remains_valid_after_master_service_selection_changes(): void
     {
         $this->supervisor->givePermissionTo(Permission::create(['name' => 'rosters.create', 'guard_name' => 'web', 'group_name' => 'Roster']));
         $expected = ['code' => $this->entry->code, 'date' => '2026-11-14', 'service' => 'ED01'];
         $selected = ServiceCode::create(['title' => 'ES', 'is_active' => true]);
         app(TripDateRescheduler::class)->update($this->trip, ['service_code_id' => $selected->id]);
-        $beforeRoster = $this->roster->fresh()->getAttributes();
-        try {
-            app(TripRosterAssignment::class)->assign($this->supervisor, $this->trip->fresh(),
-                $this->entry->id, $this->freeDriver->id, null, $expected);
-            $this->fail('A confirmed assignment from before the SER change was saved.');
-        } catch (ValidationException $exception) {
-            $messages = implode(' ', \Illuminate\Support\Arr::flatten($exception->errors()));
-            $this->assertStringContainsString('changed after upload', $messages);
-            $this->assertStringContainsString('Download a fresh sample', $messages);
-            $this->assertSame('ES01', $this->entry->fresh()->service_code);
-            $this->assertSame($this->oldDriver->id, (int) $this->entry->fresh()->driver_profile_id);
-            $this->assertSame($beforeRoster, $this->roster->fresh()->getAttributes());
-            $this->assertSame($this->roster->id, $this->entry->rosters()->sole()->id);
-        }
+        app(TripRosterAssignment::class)->assign($this->supervisor, $this->trip->fresh(),
+            $this->entry->id, $this->freeDriver->id, null, $expected);
+        $this->assertSame('ED01', $this->entry->fresh()->service_code);
+        $this->assertSame($this->freeDriver->id, (int) $this->entry->fresh()->driver_profile_id);
+        $this->assertSame($this->roster->id, $this->entry->rosters()->sole()->id);
     }
 
     public function test_ser_synchronization_previews_and_preserves_custom_codes_and_numeric_suffixes(): void
@@ -240,7 +242,7 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         $this->assertSame('ED01', $this->entry->fresh()->service_code);
     }
 
-    public function test_new_dates_use_selected_prefix_when_source_duty_is_completed_legacy_ed(): void
+    public function test_new_dates_copy_saved_service_code_when_source_duty_is_completed(): void
     {
         $this->selectServicePrefix('ES');
         $this->entry->update(['status' => 'verification_completed', 'is_final_verified' => true, 'service_code' => 'ED03']);
@@ -248,7 +250,7 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         $this->roster->update(['status' => 'completed']);
         app(TripDateRescheduler::class)->update($this->trip, ['to_date' => '2026-11-15']);
         $generated = TripSheetEntry::whereKeyNot($this->entry->id)->sole();
-        $this->assertSame('ES03', $generated->service_code);
+        $this->assertSame('ED03', $generated->service_code);
         $this->assertSame('ED03', $this->entry->fresh()->service_code);
         $this->assertNull($generated->driver_profile_id);
         $this->assertSame('unassigned', $generated->rosters()->sole()->status);
@@ -534,9 +536,9 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             file_put_contents($file, $response->streamedContent());
             $book = IOFactory::load($file);
             $this->assertSame('14-12-2026', $book->getActiveSheet()->getCell('B2')->getValue());
-            $this->assertSame('ES01', $book->getActiveSheet()->getCell('C2')->getValue());
+            $this->assertSame('ED01', $book->getActiveSheet()->getCell('C2')->getValue());
             $this->assertSame('TRP2026#0056-0001', $book->getActiveSheet()->getCell('A2')->getValue());
-            $this->assertSame('ES01', $book->getActiveSheet()->getCell('C2')->getValue());
+            $this->assertSame('ED01', $book->getActiveSheet()->getCell('C2')->getValue());
             $book->disconnectWorksheets();
         } finally {
             unlink($file);
