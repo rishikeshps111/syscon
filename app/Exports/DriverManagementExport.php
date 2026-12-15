@@ -63,6 +63,8 @@ class DriverManagementExport implements FromCollection, WithHeadings
                 'wc_policy' => $profile?->wc_policy,
                 'pan_number' => $profile?->pan_number,
                 'date_of_birth' => $profile?->date_of_birth?->format('d-m-Y'),
+                'age' => $profile?->date_of_birth?->age,
+                'father_name' => $profile?->father_name,
                 'bank_name' => $profile?->bank_name,
                 'bank_branch' => $profile?->bank_branch,
                 'gender' => $profile?->gender,

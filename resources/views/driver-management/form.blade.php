@@ -172,6 +172,15 @@
                             <div class="tab-pane fade" id="drv2" role="tabpanel">
                                 <div class="row">
                                     <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="father_name">Father's Name</label>
+                                        <input type="text" id="father_name" name="father_name" maxlength="255"
+                                            class="form-control shadow-none @error('father_name') is-invalid @enderror"
+                                            value="{{ old('father_name', $profile?->father_name) }}">
+                                        @error('father_name')
+                                            <span class="text-danger">{{ $message }}</span>
+                                        @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
                                         <label for="date_of_birth">Date of Birth <span class="text-danger">*</span></label>
                                         <input type="date" id="date_of_birth" name="date_of_birth"
                                             class="form-control shadow-none @error('date_of_birth') is-invalid @enderror"
@@ -179,6 +188,10 @@
                                         @error('date_of_birth')
                                             <span class="text-danger">{{ $message }}</span>
                                         @enderror
+                                    </div>
+                                    <div class="col-lg-4 o-f-inp mb-3">
+                                        <label for="age">Age</label>
+                                        <input type="number" id="age" class="form-control shadow-none" disabled>
                                     </div>
                                     <div class="col-lg-4 o-f-inp mb-3">
                                         <label for="aadhaar_number">Aadhaar Number <span
@@ -664,8 +677,18 @@
                 maritalStatus.addEventListener('change', updateSpouseRequirement);
                 updateSpouseRequirement();
                 const birth = document.getElementById('date_of_birth');
+                const ageField = document.getElementById('age');
                 const fitness = document.getElementById('medical_fitness_date');
                 const expiry = document.getElementById('medical_fitness_expiry');
+                function calculateAge() {
+                    const dob = /^\d{4}-\d{2}-\d{2}$/.test(birth.value) ? new Date(birth.value + 'T00:00:00') : null;
+                    const today = new Date();
+                    if (!dob || Number.isNaN(dob.getTime()) || dob > today) { ageField.value = ''; return; }
+                    let age = today.getFullYear() - dob.getFullYear();
+                    if (today.getMonth() < dob.getMonth() ||
+                        (today.getMonth() === dob.getMonth() && today.getDate() < dob.getDate())) age--;
+                    ageField.value = age;
+                }
                 function calculateExpiry() {
                     if (!birth.value || !fitness.value) { expiry.value = ''; return; }
                     const dob = new Date(birth.value + 'T00:00:00');
@@ -679,7 +702,10 @@
                     expiry.value = `${year}-${month}-${day}`;
                 }
                 birth.addEventListener('change', calculateExpiry);
+                birth.addEventListener('change', calculateAge);
+                birth.addEventListener('input', calculateAge);
                 fitness.addEventListener('change', calculateExpiry);
+                calculateAge();
                 calculateExpiry();
             });
         </script>

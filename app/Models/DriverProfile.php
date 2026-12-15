@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'alternate_country_code',
     'alternate_phone',
     'date_of_birth',
+    'father_name',
     'aadhaar_number',
     'country',
     'state_id',

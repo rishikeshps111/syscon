@@ -16,7 +16,16 @@
             $field,
             $profile?->{$field} ?? ($locationDefaults[$field] ?? $default),
         );
-        $dateValue = fn($field) => old($field, $profile?->{$field}?->format('Y-m-d'));
+        $dateValue = fn($field) => old(
+            $field,
+            ($field === 'date_of_joining' && $selectedRole === 'Housekeeping'
+                ? $profile?->joining_date
+                : $profile?->{$field})?->format('Y-m-d'),
+        );
+        $accountValue = old(
+            'bank_account_number',
+            $selectedRole === 'Housekeeping' ? $profile?->account_number : $profile?->bank_account_number,
+        );
         $avatarUrl = $record?->avatar_url ?? asset('assets/img/user.png');
     @endphp
 
@@ -259,6 +268,9 @@
                                     <span class="text-danger">{{ $message }}</span>
                                 @enderror
                             </div>
+                            <div class="col-lg-6 o-f-inp mb-3"><label for="age">Age</label>
+                                <input id="age" type="number" class="form-control shadow-none" disabled>
+                            </div>
                             <div class="col-lg-6 o-f-inp mb-3"><label for="aadhaar_number">Aadhaar Number <span
                                         class="text-danger">*</span></label><input id="aadhaar_number"
                                     name="aadhaar_number"
@@ -277,6 +289,23 @@
                                 @enderror
                             </div>
                             @include('components.people-personal-details')
+                            <div class="col-lg-12 o-f-inp mb-3"><label for="address">Address</label>
+                                <textarea id="address" name="address" maxlength="1000"
+                                    class="form-control shadow-none @error('address') is-invalid @enderror">{{ $value('address') }}</textarea>
+                                @error('address')<span class="text-danger">{{ $message }}</span>@enderror
+                            </div>
+                            <div class="col-lg-6 o-f-inp mb-3"><label for="emergency_contact_name">Emergency Contact Name</label>
+                                <input id="emergency_contact_name" name="emergency_contact_name" maxlength="255"
+                                    class="form-control shadow-none @error('emergency_contact_name') is-invalid @enderror"
+                                    value="{{ $value('emergency_contact_name') }}">
+                                @error('emergency_contact_name')<span class="text-danger">{{ $message }}</span>@enderror
+                            </div>
+                            <div class="col-lg-6 o-f-inp mb-3"><label for="emergency_contact_no">Emergency Contact Number</label>
+                                <input id="emergency_contact_no" name="emergency_contact_no" maxlength="30"
+                                    class="form-control shadow-none @error('emergency_contact_no') is-invalid @enderror"
+                                    value="{{ $value('emergency_contact_no') }}">
+                                @error('emergency_contact_no')<span class="text-danger">{{ $message }}</span>@enderror
+                            </div>
                         </div>
                     </div>
 
@@ -382,7 +411,7 @@
                                     <span class="text-danger">*</span></label><input id="bank_account_number"
                                     name="bank_account_number"
                                     class="form-control shadow-none @error('bank_account_number') is-invalid @enderror"
-                                    value="{{ $value('bank_account_number') }}" required>
+                                    value="{{ $accountValue }}" required>
                                 @error('bank_account_number')
                                     <span class="text-danger">{{ $message }}</span>
                                 @enderror
@@ -420,6 +449,21 @@
     @section('scripts')
         <script>
             $(function() {
+                function updateAge() {
+                    const date = $('#date_of_birth').val();
+                    const birth = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00`) : null;
+                    const today = new Date();
+                    if (!birth || Number.isNaN(birth.getTime()) || birth > today) {
+                        $('#age').val('');
+                        return;
+                    }
+                    let age = today.getFullYear() - birth.getFullYear();
+                    if (today.getMonth() < birth.getMonth() ||
+                        (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) age--;
+                    $('#age').val(age);
+                }
+                $('#date_of_birth').on('change input', updateAge);
+                updateAge();
                 $('.select2').select2({
                     placeholder: '--- Select ---',
                     allowClear: true,

@@ -93,7 +93,9 @@ class BulkImportController extends Controller
             'csv_file' => ['required', 'file', 'mimes:xlsx,xls', 'extensions:xlsx,xls', 'max:5120'],
         ]);
 
-        $expectedHeaders = array_diff($config['headers'], in_array($module, ['drivers', 'staff', 'controllers', 'supervisors'], true) ? ($module === 'drivers' ? ['uan', 'batch'] : ['uan']) : []);
+        $expectedHeaders = array_diff($config['headers'], in_array($module, ['drivers', 'staff', 'controllers', 'supervisors'], true)
+            ? ($module === 'drivers' ? ['uan', 'batch', 'age', 'father_name'] : ($module === 'staff' ? ['uan', 'age', 'address', 'emergency_contact_name', 'emergency_contact_no'] : ['uan']))
+            : []);
         $file = $request->file('csv_file');
         [$rows, $readErrors] = in_array(Str::lower($file->getClientOriginalExtension()), ['xlsx', 'xls'], true)
             ? $this->readSpreadsheet($file->getRealPath(), $expectedHeaders)
@@ -307,7 +309,7 @@ class BulkImportController extends Controller
         $profile = $user->{$relation};
         $nonblank = fn ($value) => $value !== null && $value !== '';
         $user->update(array_filter(collect($data)->only(['ref_code', 'name', 'email', 'country_code', 'phone', 'is_active'])->all(), $nonblank));
-        $fields = array_merge(['depot_id', 'designation_id', 'employment_type', 'father_name', 'date_of_birth', 'aadhaar_number', 'pan_number', 'date_of_joining', 'uan', 'esic_wc', 'country', 'state_id', 'district_id', 'location_id', 'bank_account_number', 'ifsc_code'], PeopleProfileDetails::FIELDS);
+        $fields = array_merge(['depot_id', 'designation_id', 'employment_type', 'father_name', 'date_of_birth', 'address', 'emergency_contact_name', 'emergency_contact_no', 'aadhaar_number', 'pan_number', 'date_of_joining', 'uan', 'esic_wc', 'country', 'state_id', 'district_id', 'location_id', 'bank_account_number', 'ifsc_code'], PeopleProfileDetails::FIELDS);
         if ($data['role'] === 'Housekeeping') {
             $data['joining_date'] = $data['date_of_joining'] ?? null;
             $data['account_number'] = $data['bank_account_number'] ?? null;
@@ -571,6 +573,9 @@ class BulkImportController extends Controller
             'employment_type',
             'father_name',
             'date_of_birth',
+            'address',
+            'emergency_contact_name',
+            'emergency_contact_no',
             'aadhaar_number',
             'pan_number',
             'date_of_joining',
@@ -693,6 +698,8 @@ class BulkImportController extends Controller
             return $rules + [
                 'designation_id' => ['required', 'exists:designations,id'],
                 'date_of_birth' => ['required', 'date', 'before_or_equal:medical_fitness_date'],
+                'age' => ['nullable'],
+                'father_name' => ['nullable', 'string', 'max:255'],
                 'passcode' => ['nullable', 'digits:6'],
                 'alternate_country_code' => ['nullable', 'max:10'],
                 'alternate_phone' => ['nullable', 'max:30'],
@@ -752,6 +759,10 @@ class BulkImportController extends Controller
                 'employment_type' => ['required', Rule::in(array_keys(StaffProfile::EMPLOYMENT_TYPES))],
                 'father_name' => ['required', 'max:255'],
                 'date_of_birth' => ['required', 'date'],
+                'age' => ['nullable'],
+                'address' => ['nullable', 'string', 'max:1000'],
+                'emergency_contact_name' => ['nullable', 'string', 'max:255'],
+                'emergency_contact_no' => ['nullable', 'string', 'max:30'],
                 'aadhaar_number' => ['required', 'max:20'],
                 'pan_number' => ['required', 'max:20'],
                 'date_of_joining' => ['required', 'date'],
@@ -962,6 +973,43 @@ class BulkImportController extends Controller
     {
         $commonPerson = ['name', 'email', 'country_code', 'phone', 'depot', 'employment_type', 'is_active', 'father_name', 'date_of_birth', 'aadhaar_number', 'pan_number', 'date_of_joining', 'uan', 'esic_wc', 'country', 'state', 'district', 'location', 'bank_account_number', 'ifsc_code'];
         $personProfile = ['depot_id', 'employment_type', 'father_name', 'date_of_birth', 'aadhaar_number', 'pan_number', 'date_of_joining', 'uan', 'esic_wc', 'country', 'state_id', 'district_id', 'location_id', 'bank_account_number', 'ifsc_code'];
+        $driverSample = [
+            'name' => 'Sample Driver', 'ref_code' => 'DRV-REF-001', 'country_code' => '+91',
+            'phone' => '9876543210', 'email' => 'driver@example.com', 'passcode' => '123456',
+            'father_name' => 'Father Name', 'date_of_birth' => '15-06-1990',
+            'aadhaar_number' => '123456789012', 'country' => 'India', 'state' => 'Maharashtra',
+            'district' => 'Pune', 'location' => 'Pune', 'pincode' => '411001',
+            'address' => 'Sample address', 'gender' => 'male', 'marital_status' => 'married',
+            'spouse_name' => 'Spouse Name', 'identification_mark' => 'Scar on left hand',
+            'blood_group' => 'O+', 'license_number' => 'DL001', 'license_type' => 'hmv',
+            'issue_date' => '01-01-2024', 'expiry_date' => '01-01-2029',
+            'badge_number' => 'BADGE001', 'badge_issue_date' => '01-01-2024',
+            'employment_type' => 'permanent', 'joining_date' => '01-01-2026',
+            'batch' => 'Batch A', 'uan' => '100000000001', 'wc_policy' => 'WC-001',
+            'pan_number' => 'ABCDE1234F', 'depot' => 'Central Depot', 'branch' => 'Main Branch',
+            'account_number' => '1234567890', 'ifsc_code' => 'ABCD0001234',
+            'bank_name' => 'Sample Bank', 'bank_branch' => 'Main Branch',
+            'emergency_contact_name' => 'Contact Person', 'emergency_country_code' => '+91',
+            'emergency_contact_no' => '9876543211', 'medical_fitness_date' => '01-01-2024',
+            'medical_fitness_expiry' => '01-01-2027', 'is_active' => 'yes',
+            'police_verification_status' => 'verified', 'verification_status' => 'verified',
+        ];
+        $staffSample = [
+            'name' => 'Sample Employee', 'email' => 'employee@example.com',
+            'phone' => '+91 9876543210', 'ref_code' => 'REF-001', 'role' => 'Staff',
+            'designation' => 'Manager', 'depot' => 'Central Depot',
+            'employment_type' => 'full_time', 'status' => 'Active',
+            'father_name' => 'Father Name', 'date_of_birth' => '01-01-1990',
+            'aadhaar_number' => '123456789012', 'pan_number' => 'ABCDE1234F',
+            'gender' => 'female', 'marital_status' => 'married', 'spouse_name' => 'Spouse Name',
+            'identification_mark' => 'Mole on right cheek', 'blood_group' => 'O+',
+            'address' => 'Sample address', 'emergency_contact_name' => 'Emergency Contact',
+            'emergency_contact_no' => '9876543211', 'date_of_joining' => '01-01-2026',
+            'uan' => 'UAN001', 'esic_wc' => 'ESIC001', 'country' => 'India',
+            'state' => 'Maharashtra', 'district' => 'Pune', 'location' => 'Pune',
+            'account_number' => '1234567890', 'ifsc_code' => 'ABCD0001234',
+            'bank_name' => 'Sample Bank', 'bank_branch' => 'Main Branch',
+        ];
         $configs = [
             'vehicles' => [
                 'label' => 'Vehicles',
@@ -977,9 +1025,9 @@ class BulkImportController extends Controller
                 'permission' => 'driver-management.create',
                 'index_route' => 'driver-management.index',
                 'headers' => PeopleImportColumns::DRIVERS,
-                'sample' => ['DRV-REF-001', 'Sample Driver', '+91', '9876543210', '', '', '', 'driver@example.com', '123456', 'yes', '123456789012', 'India', 'Maharashtra', 'Pune', 'Pune', '411001', 'Sample address', 'DL001', 'hmv', '01-01-2024', '01-01-2029', 'BADGE001', '01-01-2024', 'permanent', '01-01-2026', 'Batch A', 'Central Depot', 'Main Branch', '1234567890', 'ABCD0001234', 'Contact Person', '+91', '9876543211', '01-01-2024', '01-01-2027', 'verified', 'verified', '100000000001', 'WC-001', 'ABCDE1234F', '15-06-1990', 'Sample Bank', 'Main Branch', 'male', 'married', 'Spouse Name', '', 'Scar on left hand', 'O+', ''],
+                'sample' => array_map(fn (string $column) => $driverSample[$column] ?? '', PeopleImportColumns::DRIVERS),
                 'unique_csv' => ['email', 'aadhaar_number', 'license_number'],
-                'profile_fields' => array_merge(['designation_id', 'alternate_country_code', 'alternate_phone', 'aadhaar_number', 'country', 'state_id', 'district_id', 'location_id', 'pincode', 'address', 'license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'employment_type', 'joining_date', 'batch', 'depot_id', 'branch_location_id', 'account_number', 'ifsc_code', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'medical_fitness_date', 'medical_fitness_expiry', 'police_verification_status', 'verification_status', 'uan', 'wc_policy', 'pan_number', 'date_of_birth'], PeopleProfileDetails::FIELDS),
+                'profile_fields' => array_merge(['designation_id', 'alternate_country_code', 'alternate_phone', 'aadhaar_number', 'country', 'state_id', 'district_id', 'location_id', 'pincode', 'address', 'license_number', 'license_type', 'issue_date', 'expiry_date', 'badge_number', 'badge_issue_date', 'employment_type', 'joining_date', 'batch', 'depot_id', 'branch_location_id', 'account_number', 'ifsc_code', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'medical_fitness_date', 'medical_fitness_expiry', 'police_verification_status', 'verification_status', 'uan', 'wc_policy', 'pan_number', 'date_of_birth', 'father_name'], PeopleProfileDetails::FIELDS),
             ],
             'housekeeping' => [
                 'label' => 'Housekeeping',
@@ -1019,48 +1067,16 @@ class BulkImportController extends Controller
             'index_route' => 'staff-management.index',
             'headers' => PeopleImportColumns::STAFF,
             'sample_headers' => PeopleImportColumns::STAFF_HEADINGS,
-            'sample' => [
-                'REF-001',
-                'Sample Employee',
-                'employee@example.com',
-                '+91 9876543210',
-                'Staff',
-                'Manager',
-                'Central Depot',
-                'full_time',
-                'Active',
-                'Father Name',
-                '01-01-1990',
-                '123456789012',
-                'ABCDE1234F',
-                '01-01-2026',
-                'UAN001',
-                'ESIC001',
-                'India',
-                'Maharashtra',
-                'Pune',
-                'Pune',
-                '1234567890',
-                'ABCD0001234',
-                'Sample Bank',
-                'Main Branch',
-                'female',
-                'married',
-                'Spouse Name',
-                '',
-                'Mole on right cheek',
-                'O+',
-                '',
-            ],
+            'sample' => array_map(fn (string $column) => $staffSample[$column] ?? '', PeopleImportColumns::STAFF),
             'unique_csv' => ['email', 'phone'],
         ];
         abort_unless(isset($configs[$module]), 404);
         $optional = match ($module) {
             'vehicles' => ['variant', 'capacity_seating', 'capacity_load', 'battery_capacity', 'range_km', 'engine_no', 'registration_date', 'registration_valid_upto', 'fitness_expiry', 'permit_expiry', 'insurance_expiry', 'pollution_expiry', 'gps_imei', 'remarks'],
-            'drivers' => ['batch', 'uan', 'ref_code', 'alternate_country_code', 'alternate_phone', 'badge_issue_date', 'passcode', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'educational_qualification', 'blood_group', 'exit_date', 'medical_fitness_expiry'],
+            'drivers' => ['batch', 'uan', 'ref_code', 'alternate_country_code', 'alternate_phone', 'badge_issue_date', 'passcode', 'age', 'father_name', 'emergency_contact_name', 'emergency_country_code', 'emergency_contact_no', 'educational_qualification', 'blood_group', 'exit_date', 'medical_fitness_expiry'],
             'controllers', 'supervisors' => ['uan'],
             'housekeeping' => ['alternate_country_code', 'alternate_phone'],
-            'staff' => ['uan', 'email', 'ref_code', 'educational_qualification', 'blood_group', 'exit_date'],
+            'staff' => ['uan', 'email', 'ref_code', 'age', 'address', 'emergency_contact_name', 'emergency_contact_no', 'educational_qualification', 'blood_group', 'exit_date'],
             'designations' => ['reporting_to', 'description'],
             default => [],
         };
@@ -1130,6 +1146,7 @@ class BulkImportController extends Controller
             'ifsc_code' => 'Bank IFSC code, maximum 20 characters.',
             'pincode' => 'Postal PIN code, maximum 10 characters.',
             'address' => 'Full address, maximum 1,000 characters.',
+            'age' => 'Optional display value. Age is calculated from Date of Birth; imported values are ignored.',
             'license_number' => 'Driving licence number, maximum 50 characters; must be unique.',
             'license_type' => 'Use lmv, hmv, or transport.',
             'issue_date' => $module === 'drivers' ? 'Licence issue date in dd-mm-yyyy format.' : 'Licence issue date in YYYY-MM-DD format.',

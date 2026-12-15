@@ -51,6 +51,7 @@ class StoreDriverManagementRequest extends FormRequest
             'is_active' => ['required', 'boolean'],
 
             'date_of_birth' => ['required', 'date', 'before_or_equal:medical_fitness_date'],
+            'father_name' => ['nullable', 'string', 'max:255'],
             'aadhaar_number' => ['required', 'string', 'max:20', 'unique:driver_profiles,aadhaar_number'],
             'country' => ['required', 'string', 'max:100'],
             'state_id' => ['required', 'integer', 'exists:states,id'],
