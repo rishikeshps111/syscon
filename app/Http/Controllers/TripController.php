@@ -143,6 +143,8 @@ class TripController extends Controller implements HasMiddleware
         return view('trip.report', [
             'filters' => $request->only(['date_from', 'date_to', 'depot_id']),
             'depots' => Depot::orderBy('name')->get(['id', 'name']),
+            'reportColumns' => TripReportExport::availableColumns(),
+            'selectedColumns' => $this->selectedTripReportColumns($request),
         ]);
     }
 
@@ -152,13 +154,28 @@ class TripController extends Controller implements HasMiddleware
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
             'depot_id' => ['nullable', 'integer', 'exists:depots,id'],
+            'columns' => ['nullable', 'array'],
+            'columns.*' => ['string'],
+            'columns_present' => ['nullable', 'boolean'],
         ]);
 
         $from = isset($validated['date_from']) ? Carbon::parse($validated['date_from'])->format('Ymd') : 'all';
         $to = isset($validated['date_to']) ? Carbon::parse($validated['date_to'])->format('Ymd') : 'all';
         $fileName = "trip-report-{$from}-{$to}.xlsx";
 
-        return Excel::download(new TripReportExport($this->tripReportEntriesQuery($request)), $fileName);
+        return Excel::download(new TripReportExport($this->tripReportEntriesQuery($request), $this->selectedTripReportColumns($request)), $fileName);
+    }
+
+    private function selectedTripReportColumns(Request $request): array
+    {
+        if (! $request->has('columns_present')) return array_keys(TripReportExport::availableColumns());
+
+        $available = TripReportExport::availableColumns();
+        $selected = collect($request->input('columns', []))
+            ->filter(fn ($key) => is_string($key) && isset($available[$key]))
+            ->unique()->values()->all();
+        if ($selected === []) throw ValidationException::withMessages(['columns' => 'Choose at least one valid report column.']);
+        return $selected;
     }
 
     public function completedTripView(TripSheetEntry $tripSheetEntry)

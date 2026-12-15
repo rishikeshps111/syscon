@@ -8,6 +8,7 @@ use App\Models\DriverProfile;
 use App\Models\Trip;
 use App\Models\TripSheetEntryDor;
 use App\Models\Vehicle;
+use App\Support\DorReportValues;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -189,11 +190,12 @@ class DorReportController extends Controller implements HasMiddleware
             'driver' => $this->driverName($dor),
         ];
 
+        $reportValues = DorReportValues::for($dor);
         foreach ($this->dorColumns() as $key => $label) {
-            $value = $dor->{$key};
+            $value = array_key_exists($key, $reportValues) ? $reportValues[$key] : $dor->{$key};
 
             if ($value instanceof \Carbon\CarbonInterface) {
-                $value = $value->format(str_contains($key, '_at') ? 'd-m-Y H:i:s' : 'd-m-Y');
+                $value = $value->format(str_contains($key, '_at') ? 'd-m-Y H:i' : 'd-m-Y');
             } elseif (is_bool($value)) {
                 $value = $value ? 'Yes' : 'No';
             } elseif (is_string($value) && str_contains($key, '_time')) {
@@ -210,9 +212,12 @@ class DorReportController extends Controller implements HasMiddleware
 
     private function reportColumns(array $selectedColumns): array
     {
-        return $this->baseColumns() + collect($this->dorColumns())
-            ->only($selectedColumns)
-            ->all();
+        $available = $this->dorColumns();
+        $ordered = [];
+        foreach ($selectedColumns as $key) {
+            $ordered[$key] = $available[$key];
+        }
+        return $this->baseColumns() + $ordered;
     }
 
     private function selectedColumns(array $columns): array

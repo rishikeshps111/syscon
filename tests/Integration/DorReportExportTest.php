@@ -11,6 +11,18 @@ use Tests\TestCase;
 
 class DorReportExportTest extends TestCase
 {
+    public function test_selected_dor_columns_follow_requested_order_after_fixed_columns(): void
+    {
+        $controller = new DorReportController;
+        $selected = (new \ReflectionMethod(DorReportController::class, 'selectedColumns'))
+            ->invoke($controller, ['model_9m_12m', 'shift', 'unknown', 'shift', 'schedule_km']);
+        $this->assertSame(['model_9m_12m', 'shift', 'schedule_km'], $selected);
+        $columns = (new \ReflectionMethod(DorReportController::class, 'reportColumns'))
+            ->invoke($controller, $selected);
+        $this->assertSame(['sl_no', 'trip_sheet_code', 'sheet_date', 'side', 'report_depot_name',
+            'vehicle_no', 'driver', 'model_9m_12m', 'shift', 'schedule_km'], array_keys($columns));
+    }
+
     public function test_selected_columns_keep_preview_values_and_trip_report_workbook_format(): void
     {
         $columns = ['sl_no' => 'SL No', 'sheet_date' => 'Date', 'route_km_loss' => 'Route Km Loss'];

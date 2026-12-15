@@ -4,9 +4,9 @@ namespace App\Exports;
 
 use App\Http\Controllers\TripController;
 use App\Models\TripSheetEntry;
+use App\Support\DorReportValues;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
@@ -25,7 +25,50 @@ use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 
 class TripReportExport extends DefaultValueBinder implements FromCollection, WithColumnFormatting, WithCustomValueBinder, WithEvents, WithHeadings, WithTitle
 {
-    public function __construct(private $query) {}
+    private const COLUMNS = [
+        'serial' => 'S No.', 'depot_name' => 'Depot Name', 'sheet_date' => "Date\n(dd-mm-yyyy)",
+        'bus_no' => 'Bus No. (With full registration)', 'route' => 'Route', 'duty' => 'Duty',
+        'shift' => 'Shift', 'driver_id' => 'Driver ID',
+        'schedule_start_time' => "Schedule Start Time\n(hh:mm)",
+        'schedule_end_time' => "Schedule End Time\n(hh:mm)",
+        'actual_start_time' => "Actual Start Time\n(hh:mm)",
+        'actual_end_time' => "Actual End Time\n(hh:mm)",
+        'start_punc' => 'Start Punc.', 'route_completion_time' => "Route Completion Time\n(hh:mm)",
+        'schedule_km' => 'Schedule Km', 'route_km_loss' => 'Route Km Loss',
+        'actual_route_km' => 'Act. Route Km ', 'schedule_trip' => 'Schedule Trip',
+        'actual_trip' => 'Actual Trip', 'miss_trip' => 'Miss Trip',
+        'odometer_start_reading' => 'Odometer Start Reading (A)',
+        'odometer_end_reading' => 'Odometer End Reading (B)',
+        'odometer_diff_km' => "Odometer  Diff. Km\n(B-A)", 'difference' => 'Diffrence',
+        'account_responsible' => 'Account Responsible',
+        'reason_for_kilometer_loss' => 'Reason For Kilometer Loss',
+        'after_sales_reason' => 'After Sales Reason', 'penalty_infraction' => 'Penalty Infraction',
+        'remarks' => 'Remarks', 'route_start_soc_percent' => "Route Start SOC %\n(C)",
+        'route_end_soc_percent' => "Route End SOC %\n(D)",
+        'soc_consumption_on_route_percent' => "SOC Consumption On Route %\n(C-D)",
+        'soc_per_km' => "SOC \nPer KM", 'run_kilometer_per_soc' => "Run Kilometer \nPer \nSOC",
+        'dor_kwh_per_km_odo' => "DOR\nKWh/km (odo)", 'dor_kwh_per_km_act' => 'DOR KWH/KM (ACT)',
+        'dcr_kwh_per_km_odo' => 'DCR KWh/km (odo)', 'dcr_kwh_per_km_act' => 'DCR KWH/KM (ACT)',
+        'dor_kwh' => 'DOR KWH', 'dcr_kwh' => 'DCR KWH', 'dcr_charged_soc' => 'DCR Charged SOC',
+        'energy_absorption' => 'Energy Absorption', 'battery_size_kwh' => 'Battery size In KWH',
+        'vp1' => 'VP1', 'vp2' => 'VP2', 'dp' => 'DP', 'penalty' => 'Penalty',
+        'model_9m_12m' => 'Model 9M/12M',
+    ];
+
+    private array $columns;
+
+    public function __construct(private $query, ?array $columns = null)
+    {
+        $keys = $columns ?? array_keys(self::COLUMNS);
+        $this->columns = [];
+        foreach ($keys as $key) {
+            if (is_string($key) && isset(self::COLUMNS[$key]) && ! isset($this->columns[$key])) {
+                $this->columns[$key] = self::COLUMNS[$key];
+            }
+        }
+    }
+
+    public static function availableColumns(): array { return self::COLUMNS; }
 
     public function collection(): Collection
     {
@@ -36,56 +79,7 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
 
     public function headings(): array
     {
-        return [
-            'S No.',
-            'Depot Name',
-            "Date\n(dd-mm-yyyy)",
-            'Bus No. (With full registration)',
-            'Route',
-            'Duty',
-            'Shift',
-            'Driver ID',
-            "Schedule Start Time\n(hh:mm)",
-            "Schedule End Time\n(hh:mm)",
-            "Actual Start Time\n(hh:mm)",
-            "Actual End Time\n(hh:mm)",
-            'Start Punc.',
-            "Route Completion Time\n(hh:mm)",
-            'Schedule Km',
-            'Route Km Loss',
-            'Act. Route Km ',
-            'Schedule Trip',
-            'Actual Trip',
-            'Miss Trip',
-            'Odometer Start Reading (A)',
-            'Odometer End Reading (B)',
-            "Odometer  Diff. Km\n(B-A)",
-            'Diffrence',
-            'Account Responsible',
-            'Reason For Kilometer Loss',
-            'After Sales Reason',
-            'Penalty Infraction',
-            'Remarks',
-            "Route Start SOC %\n(C)",
-            "Route End SOC %\n(D)",
-            "SOC Consumption On Route %\n(C-D)",
-            "SOC \nPer KM",
-            "Run Kilometer \nPer \nSOC",
-            "DOR\nKWh/km (odo)",
-            'DOR KWH/KM (ACT)',
-            'DCR KWh/km (odo)',
-            'DCR KWH/KM (ACT)',
-            'DOR KWH',
-            'DCR KWH',
-            'DCR Charged SOC',
-            'Energy Absorption',
-            'Battery size In KWH',
-            'VP1',
-            'VP2',
-            'DP',
-            'Penalty',
-            'Model 9M/12M',
-        ];
+        return array_values($this->columns);
     }
 
     public function title(): string
@@ -95,7 +89,8 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
 
     public function bindValue(Cell $cell, $value)
     {
-        if ($cell->getColumn() === 'H' && $cell->getRow() > 1) {
+        if ($cell->getColumn() === Coordinate::stringFromColumnIndex(array_search('driver_id', array_keys($this->columns), true) + 1)
+            && in_array('driver_id', array_keys($this->columns), true) && $cell->getRow() > 1) {
             $cell->setValueExplicit((string) ($value ?? ''), DataType::TYPE_STRING);
             return true;
         }
@@ -106,7 +101,7 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
     {
         $formats = [];
 
-        foreach (range(1, 48) as $index) {
+        foreach (range(1, count($this->columns)) as $index) {
             $formats[Coordinate::stringFromColumnIndex($index)] = NumberFormat::FORMAT_TEXT;
         }
 
@@ -123,7 +118,7 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
                 $range = "A1:{$highestColumn}{$highestRow}";
 
                 $sheet->getParent()->getDefaultStyle()->getFont()->setName('Calibri')->setSize(11);
-                $sheet->freezePane('H2');
+                $sheet->freezePane(Coordinate::stringFromColumnIndex(min(8, count($this->columns) + 1)).'2');
                 $sheet->setAutoFilter("A1:{$highestColumn}{$highestRow}");
                 $sheet->getRowDimension(1)->setRowHeight(43.5);
                 $sheet->getStyle($range)->getAlignment()
@@ -165,14 +160,14 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
         $vehicle = $entry->vehicle ?: ($entry->roster?->vehicle ?: $assignment?->vehicle);
         $driver = $entry->driverProfile ?: ($entry->roster?->driverProfile ?: $assignment?->driverProfile);
 
-        return [
+        $row = [
             $serial,
             $this->cell($dor?->depot_name ?: $trip?->depot?->name),
             $this->cell($entry->sheet?->date?->format('d-m-Y') ?: $dor?->dor_date?->format('d-m-Y')),
             $this->cell($dor?->bus_no ?: $vehicle?->vehicle_no),
             $this->cell($dor?->duty ?: $trip?->trip_title),
             $this->cell($entry->service_code),
-            $this->cell($dor?->shift ? Str::title((string) $entry->side) : 'Morning'),
+            $this->cell($dor?->shift ?: ucfirst((string) $entry->side)),
             $this->cell($driver?->user?->ref_code),
             $this->cell($dor?->schedule_start_time ?: $this->time($entry->departure_time)),
             $this->cell($dor?->schedule_end_time ?: $this->time($entry->arrival_time)),
@@ -215,38 +210,41 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
             $this->cell($dor?->penalty),
             $this->cell($dor?->model_9m_12m ?: $vehicle?->model),
         ];
+        $values = array_combine(array_keys(self::COLUMNS), $row);
+        if ($dor) {
+            foreach (DorReportValues::for($dor, $entry) as $key => $value) {
+                $values[$key] = $this->cell($value);
+            }
+        }
+
+        return array_map(fn (string $key) => $values[$key], array_keys($this->columns));
     }
 
     private function headerStyleMap(): array
     {
         $styles = [];
+        $orange = ['route_completion_time', 'schedule_km', 'route_km_loss', 'actual_route_km',
+            'schedule_trip', 'actual_trip', 'miss_trip', 'odometer_diff_km', 'difference',
+            'dor_kwh_per_km_odo', 'dor_kwh_per_km_act', 'dcr_kwh_per_km_odo'];
+        $darkOrange = ['route_completion_time', 'route_km_loss', 'actual_route_km',
+            'actual_trip', 'odometer_diff_km', 'difference', 'dor_kwh_per_km_odo',
+            'dor_kwh_per_km_act', 'dcr_kwh_per_km_odo'];
+        $gold = ['dor_kwh_per_km_act', 'dcr_kwh_per_km_odo'];
+        $yellow = ['dor_kwh_per_km_odo', 'dcr_kwh_per_km_act', 'dor_kwh', 'dcr_kwh',
+            'dcr_charged_soc', 'energy_absorption', 'battery_size_kwh', 'vp1', 'vp2', 'dp',
+            'penalty', 'model_9m_12m'];
 
-        foreach (range(1, 48) as $index) {
-            $styles[Coordinate::stringFromColumnIndex($index)] = [
+        foreach (array_keys($this->columns) as $index => $key) {
+            $styles[Coordinate::stringFromColumnIndex($index + 1)] = [
                 'fill' => 'FFFFFF66',
                 'font_color' => 'FF000000',
-                'font_size' => 10,
+                'font_size' => in_array($key, ['schedule_trip', 'actual_trip', 'miss_trip'], true) ? 8 : 10,
             ];
-        }
-
-        foreach (['N', 'O', 'P', 'Q', 'R', 'S', 'T', 'W', 'X', 'AF', 'AG', 'AH'] as $column) {
-            $styles[$column]['fill'] = 'FFE46C0A';
-        }
-
-        foreach (['N', 'P', 'Q', 'S', 'W', 'X', 'AF', 'AG', 'AH'] as $column) {
-            $styles[$column]['font_color'] = 'FFFFFFFF';
-        }
-
-        foreach (['R', 'S', 'T'] as $column) {
-            $styles[$column]['font_size'] = 8;
-        }
-
-        foreach (['AI', 'AK'] as $column) {
-            $styles[$column]['fill'] = 'FFFFCC66';
-        }
-
-        foreach (['AJ', 'AL', 'AM', 'AN', 'AO', 'AP', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AV'] as $column) {
-            $styles[$column]['fill'] = 'FFFFFF00';
+            $column = Coordinate::stringFromColumnIndex($index + 1);
+            if (in_array($key, $orange, true)) $styles[$column]['fill'] = 'FFE46C0A';
+            if (in_array($key, $darkOrange, true)) $styles[$column]['font_color'] = 'FFFFFFFF';
+            if (in_array($key, $gold, true)) $styles[$column]['fill'] = 'FFFFCC66';
+            if (in_array($key, $yellow, true)) $styles[$column]['fill'] = 'FFFFFF00';
         }
 
         return $styles;

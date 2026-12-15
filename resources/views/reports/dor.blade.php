@@ -141,20 +141,21 @@
         </div>
 
         <div class="modal fade" id="dorColumnModal" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog modal-lg">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
                 <div class="modal-content">
-                    <div class="modal-header between-cs-modal">
+                    <div class="modal-header">
                         <h5 class="modal-title">Choose DOR Columns</h5>
-                        <div class="check-btns-modal">
-                            <button type="button" id="checkAllDorColumns" class="btnCheck1">Check All</button>
-                            <button type="button" id="uncheckAllDorColumns" class="btnCheck2">Uncheck All</button>
-                        </div>
                         <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body check-modl">
-                        <div class="dor-column-grid">
+                        <p class="report-column-help">Select columns, then drag the handle or use its arrow keys to change the order.</p>
+                        <div class="d-flex gap-2 mb-3">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="checkAllDorColumns">Check All</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="uncheckAllDorColumns">Uncheck All</button>
+                        </div>
+                        <div class="report-column-grid" id="dorColumnGrid">
                             @foreach($dorColumns as $value => $label)
-                                <label class="dor-column-option">
+                                <label class="report-column-option">
                                     <input type="checkbox" class="dor-column-check" value="{{ $value }}"
                                         data-label="{{ $label }}"
                                         @checked(in_array($value, $selectedColumns, true))>
@@ -163,8 +164,8 @@
                             @endforeach
                         </div>
                     </div>
-                    <div class="modal-btns-last p-3">
-                        <button type="button" class="modal-btn-2" data-bs-dismiss="modal">Apply Columns</button>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Apply Columns</button>
                     </div>
                 </div>
             </div>
@@ -172,6 +173,7 @@
     </section>
 
     @section('scripts')
+        <script src="{{ asset('assets/js/report-column-order.js') }}"></script>
         <script>
             $(function () {
                 var reportModal = new bootstrap.Modal(document.getElementById('dorReportModal'));
@@ -183,6 +185,11 @@
                     try {
                         var savedColumns = JSON.parse(localStorage.getItem(columnStorageKey));
                         if (Array.isArray(savedColumns)) {
+                            var grid = $('#dorColumnGrid');
+                            savedColumns.slice().reverse().forEach(function (key) {
+                                var item = grid.find('.dor-column-check').filter(function () { return this.value === key; }).closest('label');
+                                if (item.length) grid.prepend(item);
+                            });
                             $('.dor-column-check').each(function () {
                                 $(this).prop('checked', savedColumns.includes($(this).val()));
                             });
@@ -224,6 +231,7 @@
                 }
 
                 syncSelectedColumns();
+                window.initReportColumnOrder(document.getElementById('dorColumnGrid'), syncSelectedColumns);
 
                 $('.dor-column-check').on('change', syncSelectedColumns);
 
@@ -330,6 +338,7 @@
     @endsection
 
     @section('styles')
+        <link rel="stylesheet" href="{{ asset('assets/css/report-column-order.css') }}">
         <style>
             .dor-report-scroll {
                 overflow-x: auto;
@@ -374,34 +383,6 @@
                 margin-top: 6px;
             }
 
-            .dor-column-grid {
-                display: grid;
-                gap: 10px;
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-                max-height: 60vh;
-                overflow-y: auto;
-                padding-right: 4px;
-            }
-
-            .dor-column-option {
-                align-items: flex-start;
-                border: 1px solid #e5e7eb;
-                border-radius: 6px;
-                display: flex;
-                gap: 8px;
-                min-height: 40px;
-                padding: 9px 10px;
-            }
-
-            .dor-column-option input {
-                margin-top: 3px;
-            }
-
-            .dor-column-option span {
-                color: #374151;
-                font-size: 13px;
-                line-height: 1.25;
-            }
         </style>
     @endsection
 </x-app-layout>

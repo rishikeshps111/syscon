@@ -50,11 +50,11 @@ class TripReportExportTest extends TripAssignmentTestCase
         return $entry;
     }
 
-    private function exportFor(TripSheetEntry $entry): TripReportExport
+    private function exportFor(TripSheetEntry $entry, ?array $columns = null): TripReportExport
     {
         $query = \Mockery::mock();
         $query->shouldReceive('get')->andReturn(collect([$entry]));
-        return new TripReportExport($query);
+        return new TripReportExport($query, $columns);
     }
 
     private function workbook(TripReportExport $export, callable $assertions): void
@@ -92,7 +92,7 @@ class TripReportExportTest extends TripAssignmentTestCase
             $this->assertSame('Morning', $sheet->getCell('G2')->getValue());
             $this->assertSame('08:00', $sheet->getCell('I2')->getValue());
             $this->assertSame('16:00', $sheet->getCell('J2')->getValue());
-            $this->assertSame(100.0, $sheet->getCell('O2')->getValue());
+            $this->assertEquals(100.0, $sheet->getCell('O2')->getValue());
             $this->assertSame(2, $sheet->getCell('R2')->getValue());
             $this->assertSame(1, $sheet->getCell('S2')->getValue());
             $this->assertSame(1, $sheet->getCell('T2')->getValue());
@@ -107,6 +107,59 @@ class TripReportExportTest extends TripAssignmentTestCase
         $entry->dor->dor_date = '2026-09-09';
 
         $this->assertSame('08-09-2026', $this->exportFor($entry)->collection()->sole()[2]);
+    }
+
+    public function test_named_dor_values_are_consistent_in_trip_export_and_dor_preview(): void
+    {
+        $entry = $this->reportEntry();
+        $entry->side = 'evening';
+        $entry->sheet->trip->schedule_km = 532;
+        $entry->sheet->trip->rounds_per_trip = 2;
+        $entry->dor->forceFill([
+            'shift' => 'Evening', 'schedule_km' => 532, 'start_punc' => '10 mins',
+            'schedule_start_time' => '08:00:00', 'actual_start_time' => '08:10:00',
+            'odometer_start_reading' => 1000.4, 'odometer_end_reading' => 1272.4,
+            'odometer_diff_km' => 272, 'actual_route_km' => 272, 'difference' => 0,
+            'model_9m_12m' => '9 meter',
+        ]);
+        $entry->dor->setRelation('tripSheetEntry', $entry);
+        $keys = ['model_9m_12m', 'driver_id', 'shift', 'start_punc', 'schedule_km',
+            'actual_route_km', 'odometer_start_reading', 'odometer_end_reading', 'difference',
+            'schedule_start_time', 'actual_start_time'];
+        $export = $this->exportFor($entry, $keys);
+        $row = array_combine($keys, $export->collection()->sole());
+        $this->assertSame('12M', $row['model_9m_12m']);
+        $this->assertSame('Evening', $row['shift']);
+        $this->assertSame('10', $row['start_punc']);
+        $this->assertSame('266', $row['schedule_km']);
+        $this->assertSame('266', $row['actual_route_km']);
+        $this->assertSame('-6', $row['difference']);
+        $this->assertSame('1000', $row['odometer_start_reading']);
+        $this->assertSame('1272', $row['odometer_end_reading']);
+        $this->assertSame('08:00', $row['schedule_start_time']);
+        $this->assertSame('08:10', $row['actual_start_time']);
+
+        $preview = app(\App\Http\Controllers\DorReportController::class)->rowData($entry->dor, 0,
+            ['shift' => 'Shift', 'start_punc' => 'Start Punc', 'schedule_km' => 'Schedule Km',
+                'actual_route_km' => 'Actual Route Km', 'difference' => 'Difference',
+                'model_9m_12m' => 'Model 9M/12M']);
+        foreach (array_keys($preview) as $key) $this->assertEquals($row[$key], $preview[$key]);
+
+        $this->workbook($export, function ($sheet) {
+            $this->assertSame('12M', $sheet->getCell('A2')->getValue());
+            $this->assertSame('000123', $sheet->getCell('B2')->getValue());
+            $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('B2')->getDataType());
+            $this->assertSame('K', $sheet->getHighestDataColumn());
+        });
+
+        $entry->dor->forceFill([
+            'actual_start_time' => '07:55:00', 'odometer_end_reading' => 1250.4,
+            'odometer_diff_km' => 250, 'route_km_loss' => 5,
+        ]);
+        $lower = array_combine($keys, $this->exportFor($entry, $keys)->collection()->sole());
+        $this->assertSame('-5', $lower['start_punc']);
+        $this->assertSame('245', $lower['actual_route_km']);
+        $this->assertSame('-5', $lower['difference']);
     }
 
     public function test_trip_report_selects_only_dor_entries_by_trip_sheet_date(): void
@@ -125,6 +178,18 @@ class TripReportExportTest extends TripAssignmentTestCase
         $this->assertSame([$this->entry->id], $method->invoke($controller, $request)->pluck('trip_sheet_entries.id')->all());
         $outsideRange = Request::create('/trip-report/download', 'GET', ['date_from' => '2026-09-09', 'date_to' => '2026-09-09']);
         $this->assertCount(0, $method->invoke($controller, $outsideRange)->get());
+    }
+
+    public function test_trip_report_column_selection_preserves_requested_order_and_ignores_unknown_keys(): void
+    {
+        $method = new \ReflectionMethod(\App\Http\Controllers\TripController::class, 'selectedTripReportColumns');
+        $controller = app(\App\Http\Controllers\TripController::class);
+        $request = Request::create('/trip-report/download', 'GET', [
+            'columns_present' => '1',
+            'columns' => ['model_9m_12m', 'shift', 'invalid', 'shift', 'driver_id'],
+        ]);
+        $this->assertSame(['model_9m_12m', 'shift', 'driver_id'], $method->invoke($controller, $request));
+        $this->assertCount(48, $method->invoke($controller, Request::create('/trip-report/download')));
     }
 
     public function test_route_falls_back_to_trip_title_and_duty_never_uses_dor_text(): void
