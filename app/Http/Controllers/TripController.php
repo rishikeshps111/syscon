@@ -1602,7 +1602,7 @@ class TripController extends Controller implements HasMiddleware
             ['label' => 'Bus No. (With full registration)', 'name' => 'bus_no', 'type' => 'text', 'disabled' => true, 'value' => $values['bus_no']],
             ['label' => 'Route No', 'name' => 'route_no', 'type' => 'text', 'disabled' => true, 'value' => $values['route_no']],
             ['label' => 'Duty', 'name' => 'duty', 'type' => 'text', 'disabled' => true, 'value' => $values['duty']],
-            ['label' => 'Shift', 'name' => 'shift', 'type' => 'select', 'options' => ['Morning' => 'Morning', 'Evening' => 'Evening', 'Night' => 'Night'], 'value' => $values['shift']],
+            ['label' => 'Shift', 'name' => 'shift', 'type' => 'select', 'options' => ['Morning' => 'Morning', 'Evening' => 'Evening'], 'value' => $values['shift']],
             ['label' => 'Driver ID/Badge No.', 'name' => 'driver_badge_no', 'type' => 'text', 'disabled' => true, 'value' => $values['driver_badge_no']],
             ['label' => 'Schedule Start Time', 'name' => 'schedule_start_time', 'type' => 'time', 'disabled' => true, 'value' => $values['schedule_start_time']],
             ['label' => 'Schedule End Time', 'name' => 'schedule_end_time', 'type' => 'time', 'disabled' => true, 'value' => $values['schedule_end_time']],

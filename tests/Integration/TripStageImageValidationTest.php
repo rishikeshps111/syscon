@@ -32,6 +32,7 @@ class TripStageImageValidationTest extends TripAssignmentTestCase
             $table->string('start_image')->nullable();
             $table->string('end_image')->nullable();
             $table->string('odometer_start_image_path')->nullable();
+            $table->string('shift')->nullable();
             $table->timestamps();
         });
     }
@@ -53,6 +54,34 @@ class TripStageImageValidationTest extends TripAssignmentTestCase
         $this->postJson('/api/v1/trips/start-verification', $payload + [
             'start_image' => UploadedFile::fake()->createWithContent('bad.txt', 'not-an-image'),
         ])->assertUnprocessable()->assertJsonValidationErrors('start_image');
+
+        $this->postJson('/api/v1/trips/start-verification', $payload + [
+            'shift' => 'Night',
+        ])->assertUnprocessable()->assertJsonValidationErrors('shift');
+    }
+
+    public function test_initial_verification_shift_is_saved_and_final_verification_preserves_it(): void
+    {
+        $entry = $this->entry->forceFill(['side' => 'morning']);
+        $payload = new \ReflectionMethod(ApiTripController::class, 'apiDorPayload');
+        $controller = new ApiTripController;
+
+        $initial = $payload->invoke($controller, $entry, [
+            'actual_start_time' => '08:00', 'shift' => 'Evening',
+        ], null);
+        $this->assertSame('Evening', $initial['shift']);
+
+        $dor = TripSheetEntryDor::create(['trip_sheet_entry_id' => $this->entry->id, 'shift' => $initial['shift']]);
+        $this->assertSame('Evening', $dor->fresh()->shift);
+        $this->assertSame('Evening', $payload->invoke($controller, $entry, [
+            'actual_end_time' => '10:00',
+        ], $dor->fresh())['shift']);
+        $this->assertSame('Evening', $payload->invoke($controller, $entry, [
+            'actual_start_time' => '08:00', 'shift' => null,
+        ], $dor->fresh())['shift']);
+        $this->assertSame('Morning', $payload->invoke($controller, $entry, [
+            'actual_start_time' => '08:00',
+        ], null)['shift']);
     }
 
     public function test_final_verification_requires_end_photo_but_not_old_metric_photos(): void

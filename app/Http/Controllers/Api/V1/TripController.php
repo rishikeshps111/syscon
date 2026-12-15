@@ -446,6 +446,7 @@ class TripController extends Controller
                 'route_start_soc_percent' => ['required', 'numeric', 'min:0', 'max:100'],
                 'route_start_soc_percent_image' => $imageRule,
                 'is_vehicle_verified' => ['required', 'boolean'],
+                'shift' => ['nullable', 'string', 'in:Morning,Evening'],
             ],
             'initial_verification_completed' => $commonRules + [
                 'end_image' => $requiredImageRule,
@@ -540,6 +541,8 @@ class TripController extends Controller
             'dp_image.image' => 'DP file must be an image.',
             'dp_image.mimes' => 'DP image must be a JPG, JPEG, PNG, or WEBP file.',
             'dp_image.max' => 'DP image must not be larger than 4 MB.',
+            'shift.string' => 'Shift must be a valid string.',
+            'shift.in' => 'Shift must be either Morning or Evening.',
         ]);
 
         DB::transaction(function () use ($request, $record, $validated, $stage): void {
@@ -849,7 +852,8 @@ class TripController extends Controller
             'bus_no' => $vehicle?->vehicle_no,
             'route_no' => $trip?->route?->route_code ?: $trip?->route?->code,
             'duty' => $trip?->trip_title,
-            'shift' => ucfirst((string) $entry->side),
+            'shift' => ($isInitialVerification ? ($data['shift'] ?? $dor?->shift) : $dor?->shift)
+                ?? ucfirst((string) $entry->side),
             'driver_badge_no' => $driver?->badge_number ?: $driver?->user?->code,
             'schedule_start_time' => $this->formatSheetTime($entry->departure_time),
             'schedule_end_time' => $this->formatSheetTime($entry->arrival_time),
