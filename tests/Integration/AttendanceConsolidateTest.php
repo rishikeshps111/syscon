@@ -52,6 +52,7 @@ class AttendanceConsolidateTest extends TestCase
         Storage::set('local', Storage::build(['driver' => 'local', 'root' => sys_get_temp_dir().'/consolidate-'.Str::uuid()]));
         $this->withoutMiddleware(TrackStaffUserLog::class);
         $this->operator = User::factory()->create(['name' => 'Importer']);
+        DB::table('staff_profiles')->insert(['user_id' => $this->operator->id, 'depot_id' => 1]);
         foreach (['view', 'create'] as $action) {
             $this->operator->givePermissionTo(Permission::create(['name' => 'attendance-management.'.$action, 'guard_name' => 'web', 'group_name' => 'HRMS']));
         }
@@ -184,7 +185,7 @@ class AttendanceConsolidateTest extends TestCase
             $book->disconnectWorksheets();
         }
         $this->getJson('/attendance-consolidate/sample-csv')->assertUnprocessable()->assertJsonValidationErrors('depot_id');
-        $this->getJson('/attendance-consolidate/sample-csv?depot_id=999')->assertUnprocessable();
+        $this->getJson('/attendance-consolidate/sample-csv?depot_id=999')->assertForbidden();
     }
 
     public function test_listing_download_contains_saved_values_and_colors(): void
@@ -457,9 +458,8 @@ class AttendanceConsolidateTest extends TestCase
         $this->preview(extra: ['year' => 2025])->assertOk();
         $this->confirm()->assertRedirect();
         DB::table('depots')->insert(['id' => 2, 'name' => 'Other Depot']);
-        $this->preview(extra: ['depot_id' => 2])->assertOk();
-        $this->confirm(['acknowledge_mismatches' => 1])->assertRedirect();
-        $this->assertSame(4, AttendanceConsolidateImport::count());
+        $this->preview(extra: ['depot_id' => 2])->assertForbidden();
+        $this->assertSame(3, AttendanceConsolidateImport::count());
     }
 
     public function test_cleanup_only_removes_old_pending_files(): void

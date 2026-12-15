@@ -19,7 +19,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('vehicle_fuel_logs')]
 class VehicleFuelLog extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughOwner;
+
+    protected function depotOwnerRelation(): string { return 'vehicle'; }
 
     protected function casts(): array
     {

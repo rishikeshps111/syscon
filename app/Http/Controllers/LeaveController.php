@@ -69,7 +69,7 @@ class LeaveController extends Controller implements HasMiddleware
             'filterRoles' => self::FILTER_ROLES,
             'filterUsersByRole' => collect(self::FILTER_ROLES)
                 ->mapWithKeys(fn (string $role) => [
-                    $role => User::role($role)
+                    $role => app(\App\Support\DepotAccess::class)->scopeUsers(User::role($role), auth()->user())
                         ->where('is_active', true)
                         ->orderBy('name')
                         ->get(['id', 'code', 'name'])
@@ -399,13 +399,13 @@ class LeaveController extends Controller implements HasMiddleware
     {
         return [
             'generatedCode' => generate_code('Leave Management Module', ((int) Leave::max('id')) + 1, 3, 'LVM'),
-            'employees' => User::role(self::GENERAL_LEAVE_ROLES)
+            'employees' => app(\App\Support\DepotAccess::class)->scopeUsers(User::role(self::GENERAL_LEAVE_ROLES), auth()->user())
                 ->where('is_active', true)
                 ->orderBy('name')
                 ->get(['id', 'code', 'name']),
             'employeesByRole' => collect(self::GENERAL_LEAVE_ROLES)
                 ->mapWithKeys(fn (string $role) => [
-                    $role => User::role($role)
+                    $role => app(\App\Support\DepotAccess::class)->scopeUsers(User::role($role), auth()->user())
                         ->where('is_active', true)
                         ->orderBy('name')
                         ->get(['id', 'code', 'name'])
@@ -416,7 +416,8 @@ class LeaveController extends Controller implements HasMiddleware
                         ->values(),
                 ]),
             'generalLeaveRoles' => self::GENERAL_LEAVE_ROLES,
-            'drivers' => User::role(['Driver', 'Housekeeping'])->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
+            'drivers' => app(\App\Support\DepotAccess::class)->scopeUsers(User::role(['Driver', 'Housekeeping']), auth()->user())
+                ->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
             'leaveTypes' => $this->activeLeaveTypesFor('general')->get(['id', 'leave_name', 'short_name', 'max_leaves_per_year', 'allow_half_day']),
             'driverLeaveTypes' => $this->activeLeaveTypesFor('driver')->get(['id', 'leave_name', 'short_name', 'max_leaves_per_year', 'allow_half_day']),
             'shifts' => Leave::SHIFTS,

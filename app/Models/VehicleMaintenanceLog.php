@@ -21,7 +21,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('vehicle_maintenance_logs')]
 class VehicleMaintenanceLog extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughOwner;
+
+    protected function depotOwnerRelation(): string { return 'vehicle'; }
 
     public const TYPES = [
         'Service' => 'Service',

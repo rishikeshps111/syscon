@@ -47,7 +47,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 ])]
 class Vehicle extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedToDepot;
 
     public const TYPES = [
         'BUS' => 'Bus',

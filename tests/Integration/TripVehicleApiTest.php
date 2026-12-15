@@ -130,7 +130,8 @@ class TripVehicleApiTest extends TripAssignmentTestCase
     {
         $wrongDepot = $this->vehicle(['depot_id' => 2]);
         $inactive = $this->vehicle(['status' => 'Under Maintenance']);
-        foreach ([$this->oldVehicle->id, $wrongDepot->id, $inactive->id, 99999] as $id) {
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $wrongDepot->id])->assertNotFound();
+        foreach ([$this->oldVehicle->id, $inactive->id, 99999] as $id) {
             $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $id])->assertUnprocessable()->assertJsonValidationErrors('vehicle_id');
         }
         $this->patchJson($this->url('/vehicle'), [])->assertUnprocessable()->assertJsonValidationErrors('vehicle_id');
@@ -139,16 +140,16 @@ class TripVehicleApiTest extends TripAssignmentTestCase
     public function test_rejects_wrong_role_inactive_supervisor_and_destination_only_access(): void
     {
         $this->supervisor->syncRoles(['Controller']);
-        $this->getJson($this->url('/available-vehicles'))->assertForbidden();
-        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertForbidden();
+        $this->getJson($this->url('/available-vehicles'))->assertNotFound();
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertNotFound();
         $this->supervisor->syncRoles(['Supervisor']);
         $this->supervisor->update(['is_active' => false]);
         $this->getJson($this->url('/available-vehicles'))->assertForbidden();
         $this->supervisor->update(['is_active' => true]);
         $this->entry->sheet->trip->update(['trip_side' => 'up']);
         $this->supervisor->supervisorProfile->update(['depot_id' => 2]);
-        $this->getJson($this->url('/available-vehicles'))->assertForbidden();
-        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertForbidden();
+        $this->getJson($this->url('/available-vehicles'))->assertNotFound();
+        $this->patchJson($this->url('/vehicle'), ['vehicle_id' => $this->freeVehicle->id])->assertNotFound();
     }
 
     public function test_started_trip_can_list_and_change_vehicle_without_losing_start_verification(): void
@@ -257,7 +258,7 @@ class TripVehicleApiTest extends TripAssignmentTestCase
         $this->assertSame($this->oldVehicle->id, (int) $this->roster->fresh()->vehicle_id);
         $this->entry->update(['actual_start_time' => null]);
         $this->freeVehicle->update(['depot_id' => 2]);
-        $this->postJson('/rosters/'.$this->roster->id.'/reassign-vehicle', ['vehicle_id' => $this->freeVehicle->id])->assertUnprocessable();
+        $this->postJson('/rosters/'.$this->roster->id.'/reassign-vehicle', ['vehicle_id' => $this->freeVehicle->id])->assertNotFound();
     }
 
     public function test_notification_failure_does_not_undo_vehicle_change(): void

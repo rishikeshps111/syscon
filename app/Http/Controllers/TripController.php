@@ -286,7 +286,23 @@ class TripController extends Controller implements HasMiddleware
 
     public function destroy(Trip $trip)
     {
-        $trip->delete();
+        DB::transaction(function () use ($trip): void {
+            $entryIds = TripSheetEntry::query()
+                ->whereHas('sheet', fn ($query) => $query->where('trip_id', $trip->id))
+                ->pluck('id');
+            $rosterIds = DB::table('roster_trip_sheet_entries')
+                ->whereIn('trip_sheet_entry_id', $entryIds)
+                ->distinct()
+                ->pluck('roster_id');
+
+            DB::table('roster_trip_sheet_entries')->whereIn('trip_sheet_entry_id', $entryIds)->delete();
+            Roster::query()->whereIn('id', $rosterIds)->whereDoesntHave('tripSheetEntries')->delete();
+            TripSheetEntryDor::query()->whereIn('trip_sheet_entry_id', $entryIds)->delete();
+            TripSheetEntry::query()->whereIn('id', $entryIds)->delete();
+            $trip->sheets()->delete();
+            $trip->assignments()->delete();
+            $trip->delete();
+        });
 
         return response()->json([
             'success' => true,

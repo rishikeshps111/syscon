@@ -87,18 +87,18 @@ class TripCancellationApiTest extends TripAssignmentTestCase
     public function test_only_active_operating_depot_supervisor_can_cancel_or_retry(): void
     {
         $this->supervisor->syncRoles(['Controller']);
-        $this->patchJson($this->url('/cancel'), ['reason' => 'No role'])->assertForbidden();
+        $this->patchJson($this->url('/cancel'), ['reason' => 'No role'])->assertNotFound();
         $this->supervisor->syncRoles(['Supervisor']);
         $this->supervisor->update(['is_active' => false]);
         $this->patchJson($this->url('/cancel'), ['reason' => 'Inactive'])->assertForbidden();
         $this->supervisor->update(['is_active' => true]);
         $this->entry->sheet->trip->update(['trip_side' => 'up']);
         $this->supervisor->supervisorProfile->update(['depot_id' => 2]);
-        $this->patchJson($this->url('/cancel'), ['reason' => 'Destination only'])->assertForbidden();
+        $this->patchJson($this->url('/cancel'), ['reason' => 'Destination only'])->assertNotFound();
         $this->supervisor->supervisorProfile->update(['depot_id' => 1]);
         $this->patchJson($this->url('/cancel'), ['reason' => 'Departure depot'])->assertOk();
         $this->supervisor->supervisorProfile->update(['depot_id' => 2]);
-        $this->patchJson($this->url('/cancel'), ['reason' => 'Unauthorized retry'])->assertForbidden();
+        $this->patchJson($this->url('/cancel'), ['reason' => 'Unauthorized retry'])->assertNotFound();
     }
 
     public function test_reason_validation_and_unknown_trip(): void

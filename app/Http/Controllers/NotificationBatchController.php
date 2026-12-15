@@ -44,6 +44,8 @@ class NotificationBatchController extends Controller
         $profiles = ['driverProfile', 'staffProfile', 'controllerProfile', 'supervisorProfile'];
 
         return User::query()->where('is_active', true)
+            ->where(fn (Builder $q) => $q->whereHas('driverProfile')->orWhereHas('staffProfile')
+                ->orWhereHas('controllerProfile')->orWhereHas('supervisorProfile')->orWhereHas('housekeepingProfile'))
             ->whereHas('deviceTokens', fn (Builder $query) => $query->whereIn('app_type', ['driver', 'operations']))
             ->where(function (Builder $query) use ($roles, $designations, $depots, $users, $profiles) {
             if ($roles) {
@@ -69,7 +71,9 @@ class NotificationBatchController extends Controller
     {
         $this->authorized($request, 'view');
         if ($request->ajax()) {
-            return DataTables::of(NotificationBatch::query()->orderByDesc('id'))
+            return DataTables::of(NotificationBatch::query()
+                ->when(! $request->user()->hasRole('Super Admin'), fn ($q) => $q->where('created_by', $request->user()->id))
+                ->orderByDesc('id'))
                 ->addIndexColumn()
                 ->editColumn('created_at', fn ($row) => $row->created_at?->format('d M Y h:i a'))
                 ->addColumn('action', fn ($row) => view('notification-batches.action', compact('row'))->render())
@@ -89,6 +93,8 @@ class NotificationBatchController extends Controller
         $data = $request->validate(['q' => ['nullable', 'string', 'max:255']]);
         $search = trim($data['q'] ?? '');
         return response()->json(User::query()->where('is_active', true)
+            ->where(fn (Builder $q) => $q->whereHas('driverProfile')->orWhereHas('staffProfile')
+                ->orWhereHas('controllerProfile')->orWhereHas('supervisorProfile')->orWhereHas('housekeepingProfile'))
             ->whereHas('deviceTokens', fn (Builder $query) => $query->whereIn('app_type', ['driver', 'operations']))
             ->when($search, fn ($query) => $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")
                 ->orWhere('code', 'like', "%{$search}%")
@@ -121,6 +127,7 @@ class NotificationBatchController extends Controller
     public function show(Request $request, NotificationBatch $batch)
     {
         $this->authorized($request, 'view');
+        $this->authorizeBatch($request, $batch);
         $targeting = $batch->targeting ?? [];
         return response()->json(['success' => true, 'data' => $batch,
             'created_by_name' => User::find($batch->created_by)?->name,
@@ -140,6 +147,7 @@ class NotificationBatchController extends Controller
     public function publish(Request $request, NotificationBatch $batch, FirebaseMessaging $firebase)
     {
         $this->authorized($request, 'publish');
+        $this->authorizeBatch($request, $batch);
         abort_unless($batch->status === 'draft', 422);
         DB::transaction(function () use ($request, $batch) {
             $batch = NotificationBatch::whereKey($batch->id)->lockForUpdate()->firstOrFail();
@@ -172,6 +180,7 @@ class NotificationBatchController extends Controller
     public function retry(Request $request, NotificationBatch $batch)
     {
         $this->authorized($request, 'publish');
+        $this->authorizeBatch($request, $batch);
         abort_unless($batch->status === 'published', 422);
         AppNotification::where('notification_batch_id', $batch->id)->where('status', 'failed')
             ->select('id')->chunkById(100, fn ($rows) => $rows->each(function ($row) {
@@ -179,5 +188,10 @@ class NotificationBatchController extends Controller
                 DeliverAppNotification::dispatch($row->id);
             }));
         return response()->json(['success' => true, 'message' => 'Failed deliveries queued for retry.']);
+    }
+
+    private function authorizeBatch(Request $request, NotificationBatch $batch): void
+    {
+        abort_unless($request->user()->hasRole('Super Admin') || (int) $batch->created_by === (int) $request->user()->id, 404);
     }
 }

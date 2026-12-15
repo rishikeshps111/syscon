@@ -282,6 +282,11 @@ class DepotAssignmentController extends Controller implements HasMiddleware
     {
         $user = User::with(['roles', $profileRelation . '.depot'])->findOrFail($id);
         abort_if($strictRole && ! $user->hasRole($role), 404);
+        if (auth()->check() && ! auth()->user()->hasRole('Super Admin')) {
+            $actorDepots = app(\App\Support\DepotAccess::class)->ids(auth()->user()) ?? [];
+            $subjectDepots = app(\App\Support\DepotAccess::class)->ids($user) ?? [];
+            abort_unless((bool) array_intersect($actorDepots, $subjectDepots), 404);
+        }
 
         return [
             'type' => $type,

@@ -36,7 +36,7 @@ class TripController extends Controller
 
         $controllers = User::role('Controller')
             ->where('is_active', true)
-            ->whereHas('controllerProfile', fn(Builder $query) => $query->where('depot_id', $depotId))
+            ->whereHas('controllerProfile')
             ->with('controllerProfile:id,user_id,depot_id')
             ->orderBy('name')
             ->get(['id', 'code', 'name'])
@@ -61,7 +61,7 @@ class TripController extends Controller
             return TripResource::collection(collect());
         }
 
-        $query = $this->depotTripQuery($depotId);
+        $query = $this->depotTripQuery();
         if ($request->user()->hasRole('Controller')) {
             $userName = (string) $request->user()->name;
 
@@ -140,7 +140,7 @@ class TripController extends Controller
             ]);
         }
 
-        $query = $this->depotTripQuery($depotId)
+        $query = $this->depotTripQuery()
             ->whereHas('sheet', fn(Builder $sheetQuery) => $sheetQuery->whereDate('date', $today));
 
         $totalCount = (clone $query)->count();
@@ -187,7 +187,7 @@ class TripController extends Controller
 
         abort_if(! $depotId, 404);
 
-        $record = $this->depotTripQuery($depotId)
+        $record = $this->depotTripQuery()
             ->with([
                 'dor',
                 'driverProfile.state',
@@ -356,7 +356,7 @@ class TripController extends Controller
             $this->invalidDriverQr();
         }
 
-        $record = $this->depotTripQuery($depotId)
+        $record = $this->depotTripQuery()
             ->with([
                 'driverVerifiedBy',
                 'sheet.trip.assignments.driverProfile.user',
@@ -679,7 +679,7 @@ class TripController extends Controller
             });
     }
 
-    private function depotTripQuery(int $depotId): Builder
+    private function depotTripQuery(): Builder
     {
         return TripSheetEntry::query()
             ->with([
@@ -689,8 +689,7 @@ class TripController extends Controller
                 'sheet.trip.route.endPoint',
                 'sheet.trip.route.stops',
                 'sheet.trip.depot',
-            ])
-            ->forDepot($depotId);
+            ]);
     }
 
     private function syncSheetVerificationStatus(TripSheet $sheet): void
@@ -701,11 +700,10 @@ class TripController extends Controller
     private function userDepotId(Request $request): ?int
     {
         $user = $request->user();
-        $depotId = $user->hasRole('Controller')
-            ? $user->controllerProfile?->depot_id
-            : ($user->hasRole('Supervisor') ? $user->supervisorProfile?->depot_id : null);
-
-        return $depotId ? (int) $depotId : null;
+        if (! $user->hasAnyRole(['Controller', 'Supervisor'])) {
+            return null;
+        }
+        return app(\App\Support\DepotAccess::class)->ids($user)[0] ?? null;
     }
 
     private function authorizeVerificationDepot(
@@ -732,7 +730,7 @@ class TripController extends Controller
             ]);
         }
 
-        if ((int) $requiredDepotId !== $userDepotId) {
+        if (! app(\App\Support\DepotAccess::class)->allows(request()->user(), (int) $requiredDepotId)) {
             $message = match ($stage) {
                 'pending' => 'You cannot perform the initial verification because this trip does not belong to your departure depot.',
                 'initial_verification_completed' => 'You cannot perform the final verification because this trip does not belong to your destination depot.',

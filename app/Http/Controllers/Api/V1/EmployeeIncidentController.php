@@ -16,30 +16,30 @@ use Illuminate\Validation\Rule;
 
 class EmployeeIncidentController extends Controller
 {
-    private function depotId(Request $request): int
+    private function depotIds(Request $request): array
     {
         $actor = $request->user();
         abort_unless($actor->hasRole('Supervisor') && $actor->currentAccessToken()?->can('type:supervisor')
             && $actor->is_active, 403);
-        $depotId = $actor->supervisorProfile?->depot_id;
-        abort_unless($depotId, 403);
+        $depotIds = app(\App\Support\DepotAccess::class)->ids($actor) ?? [];
+        abort_unless($depotIds, 403);
 
-        return (int) $depotId;
+        return $depotIds;
     }
 
-    private function people(int $depotId): Builder
+    private function people(array $depotIds): Builder
     {
-        return User::query()->where(function (Builder $query) use ($depotId): void {
+        return User::query()->where(function (Builder $query) use ($depotIds): void {
             $query->where(fn (Builder $staff) => $staff->role('Staff')
-                ->whereHas('staffProfile', fn (Builder $profile) => $profile->where('depot_id', $depotId)))
+                ->whereHas('staffProfile', fn (Builder $profile) => $profile->whereIn('depot_id', $depotIds)))
                 ->orWhere(fn (Builder $drivers) => $drivers->role('Driver')
-                    ->whereHas('driverProfile', fn (Builder $profile) => $profile->where('depot_id', $depotId)));
+                    ->whereHas('driverProfile', fn (Builder $profile) => $profile->whereIn('depot_id', $depotIds)));
         });
     }
 
     private function person(Request $request, User $user): User
     {
-        return $this->people($this->depotId($request))->findOrFail($user->id);
+        return $this->people($this->depotIds($request))->findOrFail($user->id);
     }
 
     private function incident(User $user, EmployeeIncident $incident): EmployeeIncident
@@ -49,9 +49,9 @@ class EmployeeIncidentController extends Controller
         return $incident;
     }
 
-    private function trips(User $user, int $depotId): Builder
+    private function trips(User $user, array $depotIds): Builder
     {
-        $query = TripSheetEntry::query()->forDepot($depotId);
+        $query = TripSheetEntry::query()->whereHas('sheet.trip', fn (Builder $trip) => $trip->whereIn('trips.depot_id', $depotIds));
         if ($user->hasRole('Driver')) {
             $query->where('driver_profile_id', $user->driverProfile?->id ?? 0);
         }
@@ -89,13 +89,13 @@ class EmployeeIncidentController extends Controller
 
     public function peopleSearch(Request $request): JsonResponse
     {
-        $depotId = $this->depotId($request);
+        $depotIds = $this->depotIds($request);
         $filters = $request->validate([
             'search_text' => ['nullable', 'string', 'max:255'],
             'type' => ['nullable', Rule::in(['staff', 'driver'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
-        $query = $this->people($depotId);
+        $query = $this->people($depotIds);
         if (filled($filters['type'] ?? null)) {
             $query->role(ucfirst($filters['type']));
         }
@@ -110,7 +110,7 @@ class EmployeeIncidentController extends Controller
         $page->through(fn (User $user) => [
             'id' => $user->id, 'type' => $user->hasRole('Driver') ? 'driver' : 'staff',
             'name' => $user->name, 'code' => $user->code, 'ref_code' => $user->ref_code,
-            'phone' => $user->phone, 'depot_id' => $depotId,
+            'phone' => $user->phone, 'depot_id' => $user->driverProfile?->depot_id ?? $user->staffProfile?->depot_id,
         ]);
 
         return response()->json(['success' => true, 'data' => $page]);
@@ -140,7 +140,7 @@ class EmployeeIncidentController extends Controller
     public function store(Request $request, User $user, EmployeeIncidentInput $input): JsonResponse
     {
         $this->person($request, $user);
-        $data = $input->validate($request, $this->trips($user, $this->depotId($request)));
+        $data = $input->validate($request, $this->trips($user, $this->depotIds($request)));
         $incident = EmployeeIncident::create($data + ['user_id' => $user->id, 'created_by' => $request->user()->id]);
         $incident->load(['tripEntry:id,code', 'creator:id,name']);
 
@@ -152,7 +152,7 @@ class EmployeeIncidentController extends Controller
     {
         $this->person($request, $user);
         $this->incident($user, $incident);
-        $data = $input->validate($request, $this->trips($user, $this->depotId($request)), $incident);
+        $data = $input->validate($request, $this->trips($user, $this->depotIds($request)), $incident);
         $incident->update($data + ['updated_by' => $request->user()->id]);
         $incident->load(['tripEntry:id,code', 'creator:id,name']);
 
@@ -172,7 +172,7 @@ class EmployeeIncidentController extends Controller
 
     public function categories(Request $request): JsonResponse
     {
-        $this->depotId($request);
+        $this->depotIds($request);
 
         return response()->json(['success' => true, 'data' => IssueCategory::query()->where('is_active', true)
             ->orderBy('name')->get(['id', 'code', 'name'])]);
@@ -180,7 +180,7 @@ class EmployeeIncidentController extends Controller
 
     public function subcategories(Request $request, IssueCategory $category): JsonResponse
     {
-        $this->depotId($request);
+        $this->depotIds($request);
         abort_unless($category->is_active, 404);
 
         return response()->json(['success' => true, 'data' => IssueSubcategory::query()
@@ -192,7 +192,7 @@ class EmployeeIncidentController extends Controller
     {
         $this->person($request, $user);
         $filters = $request->validate(['q' => ['nullable', 'string', 'max:255']]);
-        $query = $this->trips($user, $this->depotId($request))->whereNotNull('code');
+        $query = $this->trips($user, $this->depotIds($request))->whereNotNull('code');
         if (filled($filters['q'] ?? null)) {
             $search = trim($filters['q']);
             $query->where('code', 'like', "%{$search}%");

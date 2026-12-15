@@ -19,6 +19,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('controller_documents')]
 class ControllerDocument extends Model
 {
+    use \App\Models\Concerns\ScopedThroughPerson;
+
+    protected function depotPersonRelation(): string { return 'controller.controllerProfile'; }
     use HasFactory;
 
     protected function casts(): array

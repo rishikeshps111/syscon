@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class EmployeeIncident extends Model
 {
-    use SoftDeletes;
+    use SoftDeletes, \App\Models\Concerns\ScopedThroughEmployee;
+
+    protected function depotEmployeeRelation(): string { return 'employee'; }
 
     protected $fillable = [
         'user_id',

@@ -41,6 +41,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('supervisor_profiles')]
 class SupervisorProfile extends Model
 {
+    use \App\Models\Concerns\ScopedToDepot;
     use HasFactory;
 
     public const EMPLOYMENT_TYPES = [

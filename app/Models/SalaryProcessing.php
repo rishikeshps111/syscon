@@ -10,7 +10,7 @@ use Spatie\Permission\Models\Role;
 
 class SalaryProcessing extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedToDepot;
 
     public const PAYMENT_METHODS = [
         'Cheque' => 'Cheque',

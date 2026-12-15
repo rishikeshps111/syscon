@@ -64,6 +64,7 @@ class BulkEmployeeUpdateTest extends TestCase
             $permission = Permission::create(['name' => lcfirst($role).'-management.edit', 'guard_name' => 'web', 'group_name' => 'HRMS']);
             $this->operator->givePermissionTo($permission);
         }
+        $this->operator->staffProfile()->create(['depot_id' => 1]);
         $this->withoutMiddleware(TrackStaffUserLog::class);
         $this->actingAs($this->operator);
     }

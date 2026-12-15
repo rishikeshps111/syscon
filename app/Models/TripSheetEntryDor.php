@@ -75,7 +75,9 @@ use Illuminate\Support\Facades\Storage;
 #[Table('trip_sheet_entry_dors')]
 class TripSheetEntryDor extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughTrip;
+
+    protected function depotTripRelation(): string { return 'tripSheetEntry.sheet.trip'; }
 
     protected static function booted(): void
     {

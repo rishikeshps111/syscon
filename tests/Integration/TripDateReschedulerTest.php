@@ -404,6 +404,88 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         $this->assertSame([$this->entry->id], $this->roster->tripSheetEntries()->pluck('trip_sheet_entries.id')->all());
     }
 
+    public function test_deleting_trip_removes_its_orphan_rosters_and_keeps_shared_rosters(): void
+    {
+        $otherTrip = Trip::create(['depot_id' => 1, 'from_depot_id' => 1, 'to_depot_id' => 2, 'trip_side' => 'both', 'is_active' => true]);
+        $otherSheet = TripSheet::create(['trip_id' => $otherTrip->id, 'date' => '2026-11-14', 'status' => 'pending']);
+        $otherEntry = TripSheetEntry::create(['trip_sheet_id' => $otherSheet->id, 'status' => 'pending']);
+        $sharedRoster = $this->roster->replicate(['code']);
+        $sharedRoster->save();
+        $sharedRoster->tripSheetEntries()->attach([$this->entry->id, $otherEntry->id]);
+
+        app(TripController::class)->destroy($this->trip);
+
+        $this->assertDatabaseMissing('trips', ['id' => $this->trip->id]);
+        $this->assertDatabaseMissing('rosters', ['id' => $this->roster->id]);
+        $this->assertDatabaseHas('rosters', ['id' => $sharedRoster->id]);
+        $this->assertSame([$otherEntry->id], $sharedRoster->fresh()->tripSheetEntries()->pluck('trip_sheet_entries.id')->all());
+    }
+
+    public function test_depot_employee_cannot_query_another_depots_trip_vehicle_or_roster(): void
+    {
+        request()->setUserResolver(fn () => $this->supervisor);
+        $otherTrip = Trip::create(['depot_id' => 2, 'from_depot_id' => 2, 'to_depot_id' => 1, 'trip_side' => 'both', 'is_active' => true]);
+        $otherSheet = TripSheet::create(['trip_id' => $otherTrip->id, 'date' => '2026-11-14', 'status' => 'pending']);
+        $otherEntry = TripSheetEntry::create(['trip_sheet_id' => $otherSheet->id, 'status' => 'pending']);
+        $otherRoster = $this->roster->replicate(['code']);
+        $otherRoster->depot_id = 2;
+        $otherRoster->save();
+        $otherRoster->tripSheetEntries()->attach($otherEntry->id);
+        $otherVehicle = Vehicle::create(['depot_id' => 2, 'vehicle_code' => 'OTHER-DEPOT-1', 'vehicle_no' => 'OTHER-DEPOT-1', 'status' => 'Active']);
+
+        $this->assertNull(Trip::find($otherTrip->id));
+        $this->assertNull(TripSheetEntry::find($otherEntry->id));
+        $this->assertNotNull(Roster::find($otherRoster->id));
+        $this->assertNull(Vehicle::find($otherVehicle->id));
+        $this->assertNotNull(Trip::find($this->trip->id));
+        $this->assertNotNull(Roster::find($this->roster->id));
+
+        $this->supervisor->givePermissionTo(Permission::create(['name' => 'trips.edit', 'guard_name' => 'web', 'group_name' => 'Trip']));
+        $this->get('/trips/'.$otherTrip->id.'/edit')->assertNotFound();
+        $this->supervisor->givePermissionTo(Permission::create(['name' => 'rosters.view', 'guard_name' => 'web', 'group_name' => 'Roster']));
+        $this->get('/rosters/'.$otherRoster->id)->assertNotFound();
+    }
+
+    public function test_active_depot_assignments_allow_each_assigned_depot(): void
+    {
+        Schema::create('depot_assignments', function (Blueprint $table) {
+            $table->id();
+            $table->string('assignable_type');
+            $table->unsignedBigInteger('assignable_id');
+            $table->unsignedBigInteger('depot_id');
+            $table->date('from_date');
+            $table->date('to_date');
+        });
+        foreach ([1, 2] as $depotId) {
+            DB::table('depot_assignments')->insert([
+                'assignable_type' => 'supervisor', 'assignable_id' => $this->supervisor->id,
+                'depot_id' => $depotId, 'from_date' => '2026-09-01', 'to_date' => '2026-09-30',
+            ]);
+        }
+        $this->assertSame([1, 2], app(\App\Support\DepotAccess::class)->ids($this->supervisor));
+        $this->assertFalse(app(\App\Support\DepotAccess::class)->allows($this->supervisor, 3));
+    }
+
+    public function test_super_admin_can_access_all_depots(): void
+    {
+        $otherTrip = Trip::create(['depot_id' => 2, 'from_depot_id' => 2, 'to_depot_id' => 1, 'trip_side' => 'both', 'is_active' => true]);
+        $this->supervisor->assignRole(Role::create(['name' => 'Super Admin', 'guard_name' => 'web']));
+        request()->setUserResolver(fn () => $this->supervisor);
+
+        $this->assertNull(app(\App\Support\DepotAccess::class)->ids($this->supervisor));
+        $this->assertNotNull(Trip::find($otherTrip->id));
+    }
+
+    public function test_employee_without_depot_assignment_sees_no_depot_records(): void
+    {
+        $employee = \App\Models\User::factory()->create();
+        $employee->assignRole(Role::create(['name' => 'Staff', 'guard_name' => 'web']));
+        request()->setUserResolver(fn () => $employee);
+
+        $this->assertSame([], app(\App\Support\DepotAccess::class)->ids($employee));
+        $this->assertNull(Trip::find($this->trip->id));
+    }
+
     public function test_shifts_multiday_range_backwards_without_changing_duration(): void
     {
         $this->trip->update(['to_date' => '2026-11-15']);

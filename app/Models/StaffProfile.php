@@ -42,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('staff_profiles')]
 class StaffProfile extends Model
 {
+    use \App\Models\Concerns\ScopedToDepot;
     use HasFactory;
 
     public const CATEGORIES = [

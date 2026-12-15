@@ -242,6 +242,7 @@ class SupervisorManagementController extends Controller implements HasMiddleware
     private function filteredQuery()
     {
         $query = User::role('Supervisor')
+            ->whereHas('supervisorProfile')
             ->with(['roles', 'supervisorProfile.depot', 'supervisorProfile.location'])
             ->select('users.*');
 

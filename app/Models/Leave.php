@@ -31,7 +31,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class Leave extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughEmployee;
+
+    protected function depotEmployeeRelation(): string { return 'user'; }
 
     public const TYPES = [
         'general' => 'General Leave System',

@@ -247,13 +247,13 @@ class DriverManagementController extends Controller
 
     private function depotDrivers(Request $request): Builder
     {
-        $depotId = $request->user()->staffProfile?->depot_id;
-        if (! $depotId) {
+        $depotIds = app(\App\Support\DepotAccess::class)->ids($request->user()) ?? [];
+        if (! $depotIds) {
             return User::query()->whereRaw('1 = 0');
         }
 
         return User::query()->role('Driver')
-            ->whereHas('driverProfile', fn (Builder $profile) => $profile->where('depot_id', $depotId));
+            ->whereHas('driverProfile', fn (Builder $profile) => $profile->whereIn('depot_id', $depotIds));
     }
 
     private function authorizeStaff(Request $request): void

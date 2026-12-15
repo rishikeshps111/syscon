@@ -88,7 +88,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['auth', 'verified'])->name('dashboard');
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', \App\Http\Middleware\EnforceDepotAccess::class])->group(function () {
     Route::get('/salary-revisions', [SalaryRevisionController::class, 'index'])->name('salary-revisions.index');
     Route::get('/salary-revisions/users', [SalaryRevisionController::class, 'userSearch'])->name('salary-revisions.users');
     Route::post('/salary-revisions', [SalaryRevisionController::class, 'store'])->name('salary-revisions.store');

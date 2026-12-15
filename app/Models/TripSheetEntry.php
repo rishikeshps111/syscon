@@ -60,7 +60,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Table('trip_sheet_entries')]
 class TripSheetEntry extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughTrip;
+
+    protected function depotTripRelation(): string { return 'sheet.trip'; }
 
     protected function casts(): array
     {

@@ -390,6 +390,8 @@ class StaffManagementController extends Controller implements HasMiddleware
     private function filteredQuery()
     {
         $query = User::role(self::ROLES)
+            ->where(fn ($q) => $q->whereHas('staffProfile')->orWhereHas('housekeepingProfile')
+                ->orWhereHas('controllerProfile')->orWhereHas('supervisorProfile'))
             ->with([
                 'roles',
                 'staffProfile.depot',

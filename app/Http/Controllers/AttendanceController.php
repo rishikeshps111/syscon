@@ -300,7 +300,7 @@ class AttendanceController extends Controller implements HasMiddleware
         $request->validate(['role' => ['required', Rule::in(array_keys(Attendance::ROLES))]]);
 
         return response()->json(
-            User::role($request->role)
+            app(\App\Support\DepotAccess::class)->scopeUsers(User::role($request->role), $request->user())
                 ->where('is_active', true)
                 ->orderBy('name')
                 ->get(['id', 'code', 'name'])
@@ -331,7 +331,9 @@ class AttendanceController extends Controller implements HasMiddleware
         DB::transaction(function () use ($validated, $date, $users) {
             foreach ($validated['attendance'] as $row) {
                 if (! $users->has((int) $row['user_id'])) {
-                    continue;
+                    throw ValidationException::withMessages([
+                        'attendance.'.$row['user_id'].'.user_id' => 'This employee is not available for this depot and role.',
+                    ]);
                 }
 
                 $isShiftBased = $users->get((int) $row['user_id'])->hasAnyRole(['Driver', 'Housekeeping']);
@@ -432,7 +434,7 @@ class AttendanceController extends Controller implements HasMiddleware
 
     private function attendanceUsers(?string $role = null)
     {
-        return User::role($role ?: array_keys(Attendance::ROLES))
+        return app(\App\Support\DepotAccess::class)->scopeUsers(User::role($role ?: array_keys(Attendance::ROLES)), auth()->user())
             ->where('is_active', true)
             ->with('roles')
             ->orderBy('name')

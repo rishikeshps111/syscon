@@ -42,7 +42,7 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 #[Table('trips')]
 class Trip extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedToDepot;
 
     public const PREFIX_MODULE = 'Trip Module';
 

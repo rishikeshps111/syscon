@@ -26,14 +26,11 @@ class VehicleDashboardImageReadController extends Controller
             abort_unless($user->hasRole(['Controller', 'Supervisor']), 403);
 
             $trip = TripSheetEntry::with('sheet.trip')->findOrFail($request->integer('trip_id'));
-            $depotId = $user->hasRole('Controller')
-                ? $user->controllerProfile?->depot_id
-                : $user->supervisorProfile?->depot_id;
             $route = $trip->sheet?->trip;
             $requiredDepotId = $route?->trip_side === 'both'
                 ? $route->depot_id
                 : ($request->input('type') === 'start' ? $route?->from_depot_id : $route?->to_depot_id);
-            abort_unless($depotId && $requiredDepotId && (int) $depotId === (int) $requiredDepotId, 403);
+            abort_unless($requiredDepotId && app(\App\Support\DepotAccess::class)->allows($user, (int) $requiredDepotId), 403);
 
             if ($trip->vehicle_id) {
                 $cutoff = ($request->input('type') === 'end'

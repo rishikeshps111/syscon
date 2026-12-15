@@ -19,6 +19,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('vehicle_documents')]
 class VehicleDocument extends Model
 {
+    use \App\Models\Concerns\ScopedThroughOwner;
+
+    protected function depotOwnerRelation(): string { return 'vehicle'; }
     use HasFactory;
 
     protected function casts(): array

@@ -43,7 +43,8 @@ class SalaryRevisionController extends Controller
             'type' => ['nullable', Rule::in(['individual', 'depot_staff'])],
             'depot_id' => ['nullable', 'integer', 'exists:depots,id']]);
         $search = trim($data['q'] ?? '');
-        $query = User::query()->where('is_active', true);
+        $query = User::query()->where('is_active', true)
+            ->where(fn (Builder $q) => $q->whereHas('driverProfile')->orWhereHas('staffProfile'));
         if (($data['type'] ?? '') === 'depot_staff') {
             $query->role('Staff')->whereHas('staffProfile', fn (Builder $profile) => $profile->where('depot_id', $data['depot_id'] ?? 0));
         } else {
@@ -86,6 +87,11 @@ class SalaryRevisionController extends Controller
         $users = User::whereKey($data['user_ids'])->where('is_active', true)->get();
         if ($users->count() !== count($data['user_ids'])) throw ValidationException::withMessages(['user_ids' => 'Select active people.']);
         foreach ($users as $user) {
+            $ownerDepots = app(\App\Support\DepotAccess::class)->ids($user) ?? [];
+            $actorDepots = app(\App\Support\DepotAccess::class)->ids($request->user());
+            abort_unless($actorDepots === null || (bool) array_intersect($actorDepots, $ownerDepots), 403);
+        }
+        foreach ($users as $user) {
             if ($data['type'] === 'depot_staff') {
                 if (! $user->hasRole('Staff') || (int) $user->staffProfile?->depot_id !== (int) $data['depot_id']) {
                     throw ValidationException::withMessages(['user_ids' => 'Select Staff from the chosen depot only.']);
@@ -96,7 +102,8 @@ class SalaryRevisionController extends Controller
         }
         $revision = DB::transaction(function () use ($request, $data, $users) {
             $revision = SalaryRevision::create([
-                'type' => $data['type'], 'depot_id' => $data['depot_id'] ?? null,
+                'type' => $data['type'], 'depot_id' => $data['depot_id']
+                    ?? ($users->first()?->driverProfile?->depot_id ?: $users->first()?->staffProfile?->depot_id),
                 'effective_month' => $data['effective_month'], 'percentage' => $data['percentage'] ?? null,
                 'created_by' => $request->user()->id,
             ]);

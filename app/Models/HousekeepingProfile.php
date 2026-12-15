@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('housekeeping_profiles')]
 class HousekeepingProfile extends Model
 {
+    use \App\Models\Concerns\ScopedToDepot;
     use HasFactory;
 
     public const EMPLOYMENT_TYPES = ['full_time' => 'Full-time', 'part_time' => 'Part-time', 'contract' => 'Contract'];

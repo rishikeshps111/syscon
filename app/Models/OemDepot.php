@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class OemDepot extends Model
 {
+    use \App\Models\Concerns\ScopedToDepot;
     use HasFactory;
 
     protected function casts(): array

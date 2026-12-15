@@ -21,7 +21,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::post('/read-vehicle-image', [VehicleImageReadController::class, 'read']);
     Route::post('/read-vehicle-dashboard-image', [VehicleDashboardImageReadController::class, 'read']);
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', \App\Http\Middleware\EnforceDepotAccess::class])->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('me');
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
         Route::put('/device-token', [AuthController::class, 'updateDeviceToken'])->name('device-token.update');

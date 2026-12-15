@@ -18,7 +18,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Table('trip_sheets')]
 class TripSheet extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughTrip;
+
+    protected function depotTripRelation(): string { return 'trip'; }
 
     public const STATUSES = [
         'pending' => 'Pending',

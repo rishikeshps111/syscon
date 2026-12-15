@@ -86,6 +86,7 @@ class DepotController extends Controller implements HasMiddleware
 
     public function create(Request $request)
     {
+        abort_unless($request->id || $request->user()->hasRole('Super Admin'), 403);
         $states = State::orderBy('name')->get(['id', 'name']);
 
         if ($request->id) {
@@ -123,6 +124,7 @@ class DepotController extends Controller implements HasMiddleware
 
     public function store(StoreDepotRequest $request)
     {
+        abort_unless($request->user()->hasRole('Super Admin'), 403);
         $data = $request->validated();
         $branchIds = $data['branch_location_ids'] ?? [];
         unset($data['branch_location_ids']);

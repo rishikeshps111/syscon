@@ -38,12 +38,13 @@ class TripAssignmentContext
 
     public function authorize(User $user, TripSheetEntry $entry): int
     {
-        abort_unless($user->hasRole('Supervisor') && $user->is_active && $user->supervisorProfile?->depot_id, 403);
+        abort_unless($user->hasRole('Supervisor') && $user->is_active, 403);
         $entry->load('sheet.trip');
         $trip = $entry->sheet?->trip;
-        $depotId = (int) $user->supervisorProfile->depot_id;
         $operatingDepot = $trip?->trip_side === 'both' ? $trip->depot_id : $trip?->from_depot_id;
-        abort_unless($operatingDepot && (int) $operatingDepot === $depotId, 403);
+        abort_unless($operatingDepot && app(\App\Support\DepotAccess::class)->allows($user, (int) $operatingDepot), 403);
+
+        $depotId = (int) $operatingDepot;
 
         return $depotId;
     }

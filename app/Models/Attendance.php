@@ -26,7 +26,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class Attendance extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughEmployee;
+
+    protected function depotEmployeeRelation(): string { return 'user'; }
 
     public const STATUSES = [
         'present' => 'Present',

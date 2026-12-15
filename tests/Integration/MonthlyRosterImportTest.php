@@ -441,14 +441,14 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $state = $this->prepare([['08-09-2026', '001', 'Driver Two', '']]);
         $other = User::factory()->create();
         $this->actingAs($other);
-        $this->getJson($this->endpoint('monthly-template').'?month=2026-09')->assertForbidden();
-        $this->postJson($this->endpoint(), ['step' => 'preview', 'token' => $state['token'], 'offset' => 0])->assertForbidden();
+        $this->getJson($this->endpoint('monthly-template').'?month=2026-09')->assertNotFound();
+        $this->postJson($this->endpoint(), ['step' => 'preview', 'token' => $state['token'], 'offset' => 0])->assertNotFound();
         $other->givePermissionTo('rosters.create');
-        $this->postJson($this->endpoint(), ['step' => 'preview', 'token' => $state['token'], 'offset' => 0])->assertForbidden();
+        $this->postJson($this->endpoint(), ['step' => 'preview', 'token' => $state['token'], 'offset' => 0])->assertNotFound();
         $this->actingAs($this->supervisor);
         $this->supervisor->supervisorProfile->update(['depot_id' => 2]);
-        $this->getJson($this->endpoint('monthly-template').'?month=2026-09')->assertForbidden();
-        $this->postJson($this->endpoint(), ['step' => 'preview', 'token' => $state['token'], 'offset' => 0])->assertForbidden();
+        $this->getJson($this->endpoint('monthly-template').'?month=2026-09')->assertNotFound();
+        $this->postJson($this->endpoint(), ['step' => 'preview', 'token' => $state['token'], 'offset' => 0])->assertNotFound();
     }
 
     public function test_xls_upload_and_manual_assignment_use_same_service_and_notifications(): void
@@ -511,7 +511,7 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         ]);
         $state = $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', 'BUS-DEP2']]));
         $this->assertSame(1, $this->skipped($state));
-        $this->assertStringContainsString("Vehicle 'BUS-DEP2' must belong to this trip depot.", $state['reasons'][0]);
+        $this->assertStringContainsString("Vehicle 'BUS-DEP2' was not found.", $state['reasons'][0]);
     }
 
     public function test_wrong_classification_vehicle_reports_classification_reason(): void
@@ -542,7 +542,7 @@ class MonthlyRosterImportTest extends TripAssignmentTestCase
         $this->freeDriver->update(['depot_id' => 2]);
         $wrongDepot = $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', '']]));
         $this->assertSame(1, $this->skipped($wrongDepot));
-        $this->assertStringContainsString('driver must belong to this trip depot', $wrongDepot['reasons'][0]);
+        $this->assertStringContainsString('Driver Name was not found.', $wrongDepot['reasons'][0]);
         $this->freeDriver->update(['depot_id' => 1]);
         Leave::create(['user_id' => $this->freeDriver->user_id, 'leave_for' => 'driver', 'status' => 'Auto Marked', 'from_date' => '2026-09-08', 'to_date' => '2026-09-08', 'shift' => 'Morning']);
         $leave = $this->process($this->prepare([['08-09-2026', '001', 'Driver Two', '']]));

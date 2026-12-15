@@ -19,7 +19,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('vehicle_assignments')]
 class VehicleAssignment extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughOwner;
+
+    protected function depotOwnerRelation(): string { return 'vehicle'; }
 
     public const STATUSES = [
         'Active' => 'Active',

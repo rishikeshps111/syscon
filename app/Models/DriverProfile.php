@@ -53,6 +53,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Table('driver_profiles')]
 class DriverProfile extends Model
 {
+    use \App\Models\Concerns\ScopedToDepot;
     use HasFactory;
 
     public const LICENSE_TYPES = [

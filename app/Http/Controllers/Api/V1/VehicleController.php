@@ -35,7 +35,7 @@ class VehicleController extends Controller
         $depotId = $this->userDepotId($request);
 
         if ($depotId) {
-            $todayQuery = $this->todayTripsForVehicleQuery($depotId, $vehicleCode, $today);
+            $todayQuery = $this->todayTripsForVehicleQuery($vehicleCode, $today);
             $controllerUnverifiedCount = (clone $todayQuery)
                 ->where(function (Builder $query): void {
                     $query->where('is_final_verified', false)
@@ -52,7 +52,7 @@ class VehicleController extends Controller
         ]);
     }
 
-    private function todayTripsForVehicleQuery(int $depotId, string $vehicleCode, string $today): Builder
+    private function todayTripsForVehicleQuery(string $vehicleCode, string $today): Builder
     {
         return TripSheetEntry::query()
             ->with([
@@ -63,7 +63,7 @@ class VehicleController extends Controller
                 'sheet.trip.depot',
                 'rosters',
             ])
-            ->whereRelation('sheet.trip', 'depot_id', $depotId)
+            ->whereHas('sheet.trip')
             ->whereHas('sheet', fn(Builder $sheetQuery) => $sheetQuery->whereDate('date', $today))
             ->forVehicleCode($vehicleCode);
     }
@@ -71,11 +71,10 @@ class VehicleController extends Controller
     private function userDepotId(Request $request): ?int
     {
         $user = $request->user();
-        $depotId = $user->hasRole('Controller')
-            ? $user->controllerProfile?->depot_id
-            : ($user->hasRole('Supervisor') ? $user->supervisorProfile?->depot_id : null);
-
-        return $depotId ? (int) $depotId : null;
+        if (! $user->hasAnyRole(['Controller', 'Supervisor'])) {
+            return null;
+        }
+        return app(\App\Support\DepotAccess::class)->ids($user)[0] ?? null;
     }
 
     private function invalidVehicle(): never

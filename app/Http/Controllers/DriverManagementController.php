@@ -337,6 +337,7 @@ class DriverManagementController extends Controller implements HasMiddleware
     private function filteredQuery()
     {
         $query = User::role('Driver')
+            ->whereHas('driverProfile')
             ->with(['roles', 'driverProfile.designation', 'driverProfile.state', 'driverProfile.district', 'driverProfile.location', 'driverProfile.depot', 'driverProfile.branchLocation'])
             ->select('users.*');
 

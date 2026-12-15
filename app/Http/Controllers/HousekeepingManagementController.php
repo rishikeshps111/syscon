@@ -98,7 +98,7 @@ class HousekeepingManagementController extends Controller implements HasMiddlewa
 
     private function query()
     {
-        return User::role('Housekeeping')->with(['housekeepingProfile.depot'])->select('users.*')
+        return User::role('Housekeeping')->whereHas('housekeepingProfile')->with(['housekeepingProfile.depot'])->select('users.*')
             ->when(request('search_text'), fn ($q, $v) => $q->where(fn ($s) => $s->where('users.code', 'like', "%{$v}%")->orWhere('users.name', 'like', "%{$v}%")))
             ->when(request()->filled('depot_id'), fn ($q) => $q->whereHas('housekeepingProfile', fn ($p) => $p->where('depot_id', request('depot_id'))))
             ->when(request()->filled('state_id'), fn ($q) => $q->whereHas('housekeepingProfile', fn ($p) => $p->where('state_id', request('state_id'))))

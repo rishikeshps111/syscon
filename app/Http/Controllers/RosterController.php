@@ -437,6 +437,10 @@ class RosterController extends Controller implements HasMiddleware
     private function filteredQuery()
     {
         $query = Roster::with($this->relations())->select('rosters.*');
+        $ids = app(\App\Support\DepotAccess::class)->ids(request()->user());
+        if ($ids !== null) {
+            $query->whereIn('rosters.depot_id', $ids);
+        }
 
         if (! request()->boolean('generate')) {
             return $query->whereRaw('1 = 0');

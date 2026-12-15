@@ -19,6 +19,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('driver_documents')]
 class DriverDocument extends Model
 {
+    use \App\Models\Concerns\ScopedThroughPerson;
+
+    protected function depotPersonRelation(): string { return 'driver.driverProfile'; }
     use HasFactory;
 
     protected function casts(): array

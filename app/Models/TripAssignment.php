@@ -12,7 +12,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('trip_assignments')]
 class TripAssignment extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedThroughOwner;
+
+    protected function depotOwnerRelation(): string { return 'trip'; }
 
     protected function casts(): array
     {

@@ -242,6 +242,7 @@ class ControllerManagementController extends Controller implements HasMiddleware
     private function filteredQuery()
     {
         $query = User::role('Controller')
+            ->whereHas('controllerProfile')
             ->with(['roles', 'controllerProfile.depot', 'controllerProfile.location'])
             ->select('users.*');
 

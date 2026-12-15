@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class SalaryRevision extends Model
 {
+    use \App\Models\Concerns\ScopedToDepot;
+
     protected $fillable = ['type', 'depot_id', 'effective_month', 'percentage', 'status',
         'created_by', 'published_by', 'published_at'];
 

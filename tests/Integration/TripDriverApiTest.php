@@ -260,20 +260,20 @@ class TripDriverApiTest extends TripAssignmentTestCase
     public function test_rejects_wrong_role_and_destination_depot(): void
     {
         $this->supervisor->syncRoles(['Controller']);
-        $this->getJson($this->url('/available-drivers'))->assertForbidden();
-        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertForbidden();
+        $this->getJson($this->url('/available-drivers'))->assertNotFound();
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertNotFound();
         $this->supervisor->syncRoles(['Supervisor']);
         $this->entry->sheet->trip->update(['trip_side' => 'up']);
         $this->supervisor->supervisorProfile->update(['depot_id' => 2]);
-        $this->getJson($this->url('/available-drivers'))->assertForbidden();
-        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertForbidden();
+        $this->getJson($this->url('/available-drivers'))->assertNotFound();
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->freeDriver->id])->assertNotFound();
     }
 
     public function test_rejects_same_driver_wrong_depot_and_invalid_payload(): void
     {
-        foreach ([$this->oldDriver, $this->driver(['depot_id' => 2])] as $driver) {
-            $this->patchJson($this->url('/driver'), ['driver_profile_id' => $driver->id])->assertUnprocessable();
-        }
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $this->oldDriver->id])->assertUnprocessable();
+        $wrongDepot = $this->driver(['depot_id' => 2]);
+        $this->patchJson($this->url('/driver'), ['driver_profile_id' => $wrongDepot->id])->assertNotFound();
         $this->patchJson($this->url('/driver'), [])->assertUnprocessable();
         $this->patchJson($this->url('/driver'), ['driver_profile_id' => 99999])->assertUnprocessable();
     }

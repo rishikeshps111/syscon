@@ -67,14 +67,14 @@ class StaffController extends Controller
     public function designations(Request $request): JsonResponse
     {
         $this->authorizeStaffToken($request);
-        $depotId = $request->user()->staffProfile?->depot_id;
-        if (! $depotId) {
+        $depotIds = app(\App\Support\DepotAccess::class)->ids($request->user()) ?? [];
+        if (! $depotIds) {
             return response()->json(['success' => true, 'data' => []]);
         }
 
         $designations = Designation::query()
             ->whereHas('staffProfiles', fn (Builder $profiles) => $profiles
-                ->where('depot_id', $depotId)
+                ->whereIn('depot_id', $depotIds)
                 ->whereHas('user', fn (Builder $users) => $users->role('Staff')))
             ->orderBy('name')
             ->get(['id', 'name']);
@@ -225,14 +225,14 @@ class StaffController extends Controller
 
     private function depotStaffQuery(Request $request): Builder
     {
-        $depotId = $request->user()->staffProfile?->depot_id;
+        $depotIds = app(\App\Support\DepotAccess::class)->ids($request->user()) ?? [];
 
-        if (! $depotId) {
+        if (! $depotIds) {
             return User::query()->whereRaw('1 = 0');
         }
 
         return User::query()->role('Staff')
-            ->whereHas('staffProfile', fn (Builder $profile) => $profile->where('depot_id', $depotId));
+            ->whereHas('staffProfile', fn (Builder $profile) => $profile->whereIn('depot_id', $depotIds));
     }
 
     private function authorizeStaffToken(Request $request): void

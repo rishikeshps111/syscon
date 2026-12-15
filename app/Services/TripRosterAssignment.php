@@ -14,13 +14,7 @@ class TripRosterAssignment
     public function authorize(User $user, Trip $trip): void
     {
         abort_unless($user->is_active && $user->can('rosters.create'), 403);
-        if (! $user->hasRole('Super Admin')) {
-            foreach (['Supervisor' => 'supervisorProfile', 'Controller' => 'controllerProfile', 'Staff' => 'staffProfile'] as $role => $relation) {
-                if ($user->hasRole($role) && $user->{$relation}?->depot_id) {
-                    abort_unless((int) $user->{$relation}->depot_id === (int) $trip->depot_id, 403);
-                }
-            }
-        }
+        abort_unless(app(\App\Support\DepotAccess::class)->allows($user, (int) $trip->depot_id), 403);
     }
 
     public function assign(User $user, Trip $trip, int $entryId, int $driverId, ?int $vehicleId = null, ?array $expected = null, ?string $confirmation = null, string $source = 'roster'): string

@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 #[Table('depots')]
 class Depot extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\ScopedToDepot;
 
     protected function casts(): array
     {
