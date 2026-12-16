@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Depot;
+use App\Models\AttendanceConsolidateImport;
 use App\Models\BranchLocation;
 use App\Models\DriverDocument;
 use App\Models\EmployeeIncident;
@@ -72,6 +73,39 @@ function directoryIncident(User $person, string $date, string $remarks): Employe
         'issue_label' => 'Other', 'remarks' => $remarks,
     ]);
 }
+
+it('lists depot attendance imports with filters and restricts workbook downloads', function () {
+    $depot = directoryDepot('Attendance A');
+    $otherDepot = directoryDepot('Attendance B');
+    $caller = directoryStaff($depot, 'Attendance Caller');
+    $caller->forceFill(['staff_api_enabled' => true])->save();
+    $local = AttendanceConsolidateImport::create([
+        'year' => 2026, 'month' => 8, 'depot_id' => $depot->id, 'depot_name' => $depot->name,
+        'original_filename' => 'august.xlsx', 'file_path' => '', 'file_checksum' => 'local',
+        'employee_count' => 1, 'imported_by' => $caller->id, 'imported_by_name' => $caller->name,
+        'imported_at' => '2034-12-02 00:23:00',
+    ]);
+    $local->rows()->create(['employee_ref_code' => '0012', 'employee_name' => 'Worker',
+        'present_days' => 20, 'week_off_days' => 4, 'absent_days' => 2, 'total_days' => 26, 'source_row' => 2]);
+    $remote = AttendanceConsolidateImport::create([
+        'year' => 2026, 'month' => 9, 'depot_id' => $otherDepot->id, 'depot_name' => $otherDepot->name,
+        'original_filename' => 'september.xlsx', 'file_path' => '', 'file_checksum' => 'remote',
+        'employee_count' => 0, 'imported_by' => $caller->id, 'imported_by_name' => $caller->name,
+        'imported_at' => now(),
+    ]);
+
+    $this->withToken(directoryToken($caller))
+        ->getJson('/api/v1/attendance-consolidate?year=2026&month=8&depot_id='.$depot->id.'&search_text=august&per_page=1')
+        ->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.id', $local->id)
+        ->assertJsonPath('data.data.0.month_name', 'August')
+        ->assertJsonPath('data.data.0.imported_at', '2 Dec 2034 12:23 AM');
+    $this->getJson('/api/v1/attendance-consolidate?month=9')->assertOk()->assertJsonPath('data.total', 0);
+    $this->get('/api/v1/attendance-consolidate/'.$local->id.'/download')
+        ->assertOk()->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    $this->get('/api/v1/attendance-consolidate/'.$remote->id.'/download')->assertNotFound();
+    $this->withToken(directoryToken($caller, 'type:controller'))
+        ->getJson('/api/v1/attendance-consolidate')->assertForbidden();
+});
 
 it('lists active leave types for staff tokens', function () {
     $depot = directoryDepot('Leave Types');

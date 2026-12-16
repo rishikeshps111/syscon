@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\AttendanceConsolidateController;
 use App\Http\Controllers\Api\V1\DriverManagementController;
 use App\Http\Controllers\Api\V1\EmployeeIncidentController;
 use App\Http\Controllers\Api\V1\GeneralSettingController;
@@ -60,6 +61,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/leaves/types', [LeaveController::class, 'types'])->name('leaves.types');
         Route::get('/leaves/{leave}', [LeaveController::class, 'show'])->name('leaves.show');
         Route::post('/leaves/{leave}/status', [LeaveController::class, 'changeStatus'])->name('leaves.status');
+
+        Route::get('/attendance-consolidate', [AttendanceConsolidateController::class, 'index'])->name('attendance-consolidate.index');
+        Route::get('/attendance-consolidate/{import}/download', [AttendanceConsolidateController::class, 'download'])
+            ->whereNumber('import')->name('attendance-consolidate.download');
 
         Route::get('/drivers', [DriverManagementController::class, 'index'])->name('drivers.index');
         Route::get('/drivers/filter-options', [DriverManagementController::class, 'filterOptions'])->name('drivers.filter-options');
