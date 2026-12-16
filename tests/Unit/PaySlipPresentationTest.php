@@ -35,6 +35,7 @@ test('payslip preview and PDF use earned gross ESIC saved by payroll', function 
     expect($slip['employer_pf'])->toBe($row['pf'])
         ->and($slip['employer_esi'])->toBe($fixed <= 21000 ? round($row['total_earned'] * .0325, 2) : 0.0);
     $html = view('payroll.pay-slip.partials.preview', ['processing' => $processing, 'item' => $item, 'monthName' => 'September'])->render();
+    expect($html)->toContain('ESIC/ WC');
     $pdf = (new ReflectionMethod(GeneratePaySlipController::class, 'buildPdf'))->invoke(new GeneratePaySlipController(), $processing, $item);
     $employerEsiDisplay = number_format($slip['employer_esi'], 2);
     expect($html)->toContain('Employer ESIC', $employerEsiDisplay)
@@ -121,6 +122,7 @@ test('payslip preview and PDF show manual plus template deductions and saved tot
     ]);
     $item->setRelation('user', $user);
     $html = view('payroll.pay-slip.partials.preview', ['processing' => $processing, 'item' => $item, 'monthName' => 'September'])->render();
+    expect(\App\Support\PaySlipData::build($processing, $item)['deductions'])->toHaveKey('ESIC/ WC');
     $pdf = (new ReflectionMethod(GeneratePaySlipController::class, 'buildPdf'))->invoke(new GeneratePaySlipController(), $processing, $item);
     foreach (['TDS', 'Salary Advance', 'LWF', 'Penalty', '1,334', '2,345', '56', '789', '91', '4,992', '5,008'] as $text) {
         expect($html)->toContain($text);

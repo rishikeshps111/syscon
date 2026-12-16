@@ -16,7 +16,7 @@
             <tr><td style="width:20%">Employee Code</td><td class="slip-value" style="width:22%">{{ $slip['employee_code'] }}</td><td style="width:25%">Employee Name</td><td class="slip-value" style="width:33%"><strong>{{ $slip['employee_name'] }}</strong></td></tr>
             <tr><td>Designation</td><td class="slip-value"><strong>{{ $slip['designation'] }}</strong></td><td>Department</td><td class="slip-value">{{ $slip['department'] }}</td></tr>
             <tr><td>UAN Number</td><td class="slip-value">{{ $slip['uan'] }}</td><td>Present Shifts</td><td class="slip-value">{{ $shifts }}</td></tr>
-            <tr><td>ESIC Number</td><td class="slip-value">{{ $slip['esic'] }}</td><td>A/c No:</td><td class="slip-value">{{ $slip['account_number'] }}</td></tr>
+            <tr><td>ESIC/ WC</td><td class="slip-value">{{ $slip['esic'] }}</td><td>A/c No:</td><td class="slip-value">{{ $slip['account_number'] }}</td></tr>
             <tr><td>Location</td><td class="slip-value"><strong>{{ $slip['location'] }}</strong></td><td>IFSC</td><td class="slip-value">{{ $slip['ifsc'] }}</td></tr>
             <tr class="slip-spacer"><td colspan="4"></td></tr>
             <tr class="slip-section"><th>Earnings</th><th class="slip-amount">Amount</th><th>Deductions</th><th class="slip-amount">Amount</th></tr>

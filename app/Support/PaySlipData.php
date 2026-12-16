@@ -19,7 +19,7 @@ class PaySlipData
         $canonical = ['basic' => 'Basic Salary', 'basic salary' => 'Basic Salary', 'vda' => 'VDA', 'hra' => 'HRA',
             'duty incentive' => 'Duty Incentive', 'special allowance' => 'Special Allowance', 'bonus' => 'Bonus'];
         $deductions = ['PF' => (float) ($item->pf ?? 0), 'Professional Tax' => (float) ($item->professional_tax ?? 0),
-            'ESI' => (float) ($item->esi ?? 0)] + SalaryCalculation::additionalDeductionAmounts($item, $split);
+            'ESIC/ WC' => (float) ($item->esi ?? 0)] + SalaryCalculation::additionalDeductionAmounts($item, $split);
         $fixedGross = 0.0;
         foreach ($item->salary_split ?: [] as $component) {
             if (($component['selected'] ?? true) && ($component['type'] ?? '') === 'earning' && $normalize($component['name'] ?? '') !== 'duty incentive') {
@@ -34,7 +34,8 @@ class PaySlipData
                 $label = $canonical[$normalized] ?? $name;
                 $earnings[$label] = ($earnings[$label] ?? 0) + $amount;
             } elseif (($component['type'] ?? '') === 'deduction' && ! in_array($normalized, ['tds', 'salary advance', 'lwf', 'penalty'], true)) {
-                $label = in_array($normalized, ['pf', 'professional tax', 'esi', 'esic'], true) ? $name.' (Template)' : $name;
+                $label = in_array($normalized, ['esi', 'esic'], true) ? 'ESIC/ WC (Template)'
+                    : (in_array($normalized, ['pf', 'professional tax'], true) ? $name.' (Template)' : $name);
                 $deductions[$label] = ($deductions[$label] ?? 0) + $amount;
             }
         }
