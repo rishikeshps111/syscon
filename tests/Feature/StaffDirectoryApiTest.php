@@ -11,6 +11,8 @@ use App\Models\GeneratedHrLetter;
 use App\Models\HrmsDocumentType;
 use App\Models\Level;
 use App\Models\Location;
+use App\Models\Leave;
+use App\Models\LeaveType;
 use App\Models\State;
 use App\Models\StaffDocument;
 use App\Models\User;
@@ -70,6 +72,75 @@ function directoryIncident(User $person, string $date, string $remarks): Employe
         'issue_label' => 'Other', 'remarks' => $remarks,
     ]);
 }
+
+it('lists active leave types for staff tokens', function () {
+    $depot = directoryDepot('Leave Types');
+    $caller = directoryStaff($depot, 'Leave Type Caller');
+    $caller->forceFill(['staff_api_enabled' => true])->save();
+    LeaveType::create(['leave_name' => 'Zonal Leave', 'short_name' => 'ZL',
+        'leave_category' => 'Paid Leave', 'applicable_for' => 'all_employees', 'is_active' => true]);
+    $first = LeaveType::create(['leave_name' => 'Annual Leave', 'short_name' => 'AL',
+        'leave_category' => 'Paid Leave', 'applicable_for' => 'all_employees', 'is_active' => true]);
+    LeaveType::create(['leave_name' => 'Hidden Leave', 'short_name' => 'HL',
+        'leave_category' => 'Paid Leave', 'applicable_for' => 'all_employees', 'is_active' => false]);
+
+    $this->withToken(directoryToken($caller))->getJson('/api/v1/leaves/types')
+        ->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.0.id', $first->id)
+        ->assertJsonPath('data.0.name', 'Annual Leave');
+    $this->withToken(directoryToken($caller, 'type:controller'))
+        ->getJson('/api/v1/leaves/types')->assertForbidden();
+});
+
+it('lists both leave systems with filters, details, and depot isolation', function () {
+    $depot = directoryDepot('Leave A');
+    $remoteDepot = directoryDepot('Leave B');
+    $caller = directoryStaff($depot, 'Leave Caller');
+    $caller->forceFill(['staff_api_enabled' => true])->save();
+    $designation = directoryDesignation('Leave Clerk');
+    $person = directoryStaff($depot, 'Leave Person', $designation);
+    $remote = directoryStaff($remoteDepot, 'Remote Leave Person');
+    $type = LeaveType::create(['leave_name' => 'Casual Leave', 'short_name' => 'CL',
+        'leave_category' => 'Paid Leave', 'applicable_for' => 'all_employees']);
+    $general = Leave::create(['user_id' => $person->id, 'leave_for' => 'general', 'leave_type_id' => $type->id,
+        'code' => 'LVM001', 'from_date' => '2026-01-10', 'to_date' => '2026-01-11', 'status' => 'Pending']);
+    $shift = Leave::create(['user_id' => $person->id, 'leave_for' => 'driver',
+        'driver_leave_type' => 'Emergency Leave', 'leave_date' => '2026-01-12', 'shift' => 'Morning', 'status' => 'Approved']);
+    $foreign = Leave::create(['user_id' => $remote->id, 'leave_for' => 'general', 'leave_type_id' => $type->id,
+        'status' => 'Pending']);
+
+    $this->withToken(directoryToken($caller))->getJson('/api/v1/leaves?per_page=1')
+        ->assertOk()->assertJsonPath('data.total', 2)->assertJsonCount(1, 'data.data');
+    $this->getJson('/api/v1/leaves?status=Pending&user_type=Staff&leave_type=Casual%20Leave&search_text=LVM001')
+        ->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.id', $general->id)
+        ->assertJsonPath('data.data.0.user.role', 'Staff')
+        ->assertJsonPath('data.data.0.user.designation.name', 'Leave Clerk');
+    $this->getJson('/api/v1/leaves?leave_type=Emergency%20Leave')
+        ->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.id', $shift->id);
+    $this->getJson('/api/v1/leaves/'.$shift->id)
+        ->assertOk()->assertJsonPath('data.shift', 'Morning')->assertJsonPath('data.user.name', $person->name)
+        ->assertJsonPath('data.user.role', 'Staff')
+        ->assertJsonPath('data.user.designation.id', $designation->id);
+    $this->getJson('/api/v1/leaves/'.$foreign->id)->assertNotFound();
+    $this->postJson('/api/v1/leaves/'.$foreign->id.'/status', ['status' => 'Approved'])->assertNotFound();
+});
+
+it('allows staff to decide pending leaves once and records remarks', function () {
+    $depot = directoryDepot('Decision');
+    $caller = directoryStaff($depot, 'Decision Caller');
+    $caller->forceFill(['staff_api_enabled' => true])->save();
+    $person = directoryStaff($depot, 'Decision Person');
+    $leave = Leave::create(['user_id' => $person->id, 'leave_for' => 'general', 'status' => 'Pending']);
+
+    $this->withToken(directoryToken($caller))->postJson('/api/v1/leaves/'.$leave->id.'/status',
+        ['status' => 'Rejected', 'remarks' => 'Insufficient notice'])
+        ->assertOk()->assertJsonPath('data.status', 'Rejected')->assertJsonPath('data.remarks', 'Insufficient notice');
+    expect($leave->fresh()->updated_by)->toBe($caller->id);
+    $this->postJson('/api/v1/leaves/'.$leave->id.'/status', ['status' => 'Approved'])
+        ->assertUnprocessable()->assertJsonValidationErrors('status');
+    $this->postJson('/api/v1/leaves/'.$leave->id.'/status', ['status' => 'Pending'])
+        ->assertUnprocessable()->assertJsonValidationErrors('status');
+    $this->withToken(directoryToken($caller, 'type:controller'))->getJson('/api/v1/leaves')->assertForbidden();
+});
 
 it('lists and shows depot staff incidents with remarks and pagination', function () {
     $depot = directoryDepot('A');

@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DriverManagementController;
 use App\Http\Controllers\Api\V1\EmployeeIncidentController;
 use App\Http\Controllers\Api\V1\GeneralSettingController;
+use App\Http\Controllers\Api\V1\LeaveController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Controllers\Api\V1\TripCancellationController;
@@ -54,6 +55,11 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/staff/{staff}/letters/{letter}/download', [StaffController::class, 'downloadLetter'])->name('staff.letters.download');
         Route::get('/staff/{staff}/letters/{letter}', [StaffController::class, 'showLetter'])->name('staff.letters.show');
         Route::get('/staff/{staff}', [StaffController::class, 'show'])->name('staff.show');
+
+        Route::get('/leaves', [LeaveController::class, 'index'])->name('leaves.index');
+        Route::get('/leaves/types', [LeaveController::class, 'types'])->name('leaves.types');
+        Route::get('/leaves/{leave}', [LeaveController::class, 'show'])->name('leaves.show');
+        Route::post('/leaves/{leave}/status', [LeaveController::class, 'changeStatus'])->name('leaves.status');
 
         Route::get('/drivers', [DriverManagementController::class, 'index'])->name('drivers.index');
         Route::get('/drivers/filter-options', [DriverManagementController::class, 'filterOptions'])->name('drivers.filter-options');

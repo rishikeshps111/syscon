@@ -19,7 +19,9 @@
             </div>
 
             @include('attendance-consolidate.partials.rows')
-            {{ $rows->links() }}
+            <div class="mt-3">
+                {{ $rows->onEachSide(1)->links('pagination::bootstrap-5') }}
+            </div>
         </div>
     </section>
 </x-app-layout>
