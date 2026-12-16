@@ -265,7 +265,8 @@ test('UAN controls PF eligibility for every employee role at any salary', functi
         ->and($calculated['total_deduction'])->toBe($eligible ? 1400.0 : 200.0)
         ->and($calculated['net_total'])->toBe($eligible ? 28600.0 : 29800.0);
 })->with(['Driver', 'Staff', 'Housekeeping', 'Controller', 'Supervisor'])
-    ->with([[null, false], ['', false], ['  ', false], ['001234567890', true]]);
+    ->with([[null, false], ['', false], ['  ', false], ['001234567890', true],
+        ['  001234567890  ', true], ['UAN123', false], ['123-456', false], ['12 34', false]]);
 
 test('employee forms normalize nullable UAN and retain length validation', function (string $requestClass) {
     foreach ([null, '', '  ', '  001234567890  '] as $uan) {

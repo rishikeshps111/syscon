@@ -417,7 +417,7 @@ class SalaryProcessingController extends Controller implements HasMiddleware
                 'user_id' => $user->id,
                 'name' => $user->name,
                 'role_name' => $roleName,
-                'pf_applicable' => filled(trim((string) $this->employeeProfile($user, $roleName)?->uan)),
+                'pf_applicable' => $this->hasDigitOnlyUan($user, $roleName),
                 'aadhaar_no' => $this->aadhaarNo($user, $roleName),
                 'user_details' => $this->userDetails($user, $roleName),
                 'present_days' => (float) $attendance->present_days,
@@ -510,6 +510,11 @@ class SalaryProcessingController extends Controller implements HasMiddleware
             'Supervisor' => $user->supervisorProfile,
             default => $user->staffProfile,
         };
+    }
+
+    private function hasDigitOnlyUan(User $user, string $roleName): bool
+    {
+        return ctype_digit(trim((string) $this->employeeProfile($user, $roleName)?->uan));
     }
 
     private function userDetails(User $user, string $roleName): array
@@ -701,7 +706,7 @@ class SalaryProcessingController extends Controller implements HasMiddleware
         $roleName = $item->user?->roles?->sortBy(fn ($role) => array_search($role->name, ['Driver', 'Housekeeping', 'Controller', 'Supervisor', 'Staff'], true))->first()?->name ?? '';
 
         return [
-            'pf_applicable' => $item->user && filled(trim((string) $this->employeeProfile($item->user, $roleName)?->uan)),
+            'pf_applicable' => $item->user && $this->hasDigitOnlyUan($item->user, $roleName),
             'user_id' => $item->user_id,
             'name' => $item->user?->name ?? '-',
             'role_name' => $item->user?->roles?->sortBy(fn ($role) => array_search($role->name, ['Driver', 'Housekeeping', 'Controller', 'Supervisor', 'Staff'], true))->first()?->name ?? '',
