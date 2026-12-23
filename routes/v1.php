@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\AttendanceConsolidateController;
+use App\Http\Controllers\Api\V1\PayrollDownloadController;
 use App\Http\Controllers\Api\V1\DriverManagementController;
 use App\Http\Controllers\Api\V1\EmployeeIncidentController;
 use App\Http\Controllers\Api\V1\GeneralSettingController;
@@ -65,6 +66,11 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/attendance-consolidate', [AttendanceConsolidateController::class, 'index'])->name('attendance-consolidate.index');
         Route::get('/attendance-consolidate/{import}/download', [AttendanceConsolidateController::class, 'download'])
             ->whereNumber('import')->name('attendance-consolidate.download');
+
+        Route::get('/salary-reports/export', [PayrollDownloadController::class, 'salaryReport'])->name('salary-reports.export');
+        Route::get('/salary-slips/users', [PayrollDownloadController::class, 'users'])->name('salary-slips.users');
+        Route::get('/salary-slips/pdf', [PayrollDownloadController::class, 'pdf'])->name('salary-slips.pdf');
+        Route::post('/salary-slips/zip', [PayrollDownloadController::class, 'zip'])->name('salary-slips.zip');
 
         Route::get('/drivers', [DriverManagementController::class, 'index'])->name('drivers.index');
         Route::get('/drivers/filter-options', [DriverManagementController::class, 'filterOptions'])->name('drivers.filter-options');

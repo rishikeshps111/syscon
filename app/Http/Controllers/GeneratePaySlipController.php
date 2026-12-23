@@ -111,6 +111,8 @@ class GeneratePaySlipController extends Controller implements HasMiddleware
             }
             $opened = true;
             foreach ($items as $item) {
+                // Each payslip is rendered synchronously; allow a full render window per employee.
+                set_time_limit(120);
                 $filename = pathinfo($this->fileName($processing, $item), PATHINFO_FILENAME)
                     . '-employee-' . $item->user_id . '.pdf';
                 if (! $archive->addFromString($filename, $this->buildPdf($processing, $item))) {
@@ -232,7 +234,7 @@ class GeneratePaySlipController extends Controller implements HasMiddleware
         ];
     }
 
-    private function buildPdf(SalaryProcessing $processing, SalaryProcessingItem $item): string
+    public function buildPdf(SalaryProcessing $processing, SalaryProcessingItem $item): string
     {
         $slip = \App\Support\PaySlipData::build($processing, $item);
         $pdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'Helvetica']);
@@ -243,7 +245,7 @@ class GeneratePaySlipController extends Controller implements HasMiddleware
         return $pdf->output(['compress' => 0]);
     }
 
-    private function fileName(SalaryProcessing $processing, SalaryProcessingItem $item): string
+    public function fileName(SalaryProcessing $processing, SalaryProcessingItem $item): string
     {
         $month = Carbon::create(null, $processing->month, 1)->format('F');
         $user = str($item->user?->code ?: $item->user?->name ?: 'user')->replaceMatches('/[^A-Za-z0-9]/', '')->toString();

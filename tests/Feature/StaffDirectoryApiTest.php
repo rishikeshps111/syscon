@@ -9,6 +9,7 @@ use App\Models\Designation;
 use App\Models\Department;
 use App\Models\District;
 use App\Models\GeneratedHrLetter;
+use App\Models\GeneralSetting;
 use App\Models\HrmsDocumentType;
 use App\Models\Level;
 use App\Models\Location;
@@ -150,12 +151,53 @@ it('lists both leave systems with filters, details, and depot isolation', functi
         ->assertJsonPath('data.data.0.user.designation.name', 'Leave Clerk');
     $this->getJson('/api/v1/leaves?leave_type=Emergency%20Leave')
         ->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.id', $shift->id);
+    $this->getJson('/api/v1/leaves?leave_for=general&status=Pending')
+        ->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.id', $general->id);
+    $this->getJson('/api/v1/leaves?leave_for=Shift-based')
+        ->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.id', $shift->id);
+    $this->getJson('/api/v1/leaves?leave_for=driver')
+        ->assertUnprocessable()->assertJsonValidationErrors('leave_for');
+    $this->getJson('/api/v1/leaves?leave_for=other')
+        ->assertUnprocessable()->assertJsonValidationErrors('leave_for');
     $this->getJson('/api/v1/leaves/'.$shift->id)
         ->assertOk()->assertJsonPath('data.shift', 'Morning')->assertJsonPath('data.user.name', $person->name)
         ->assertJsonPath('data.user.role', 'Staff')
         ->assertJsonPath('data.user.designation.id', $designation->id);
     $this->getJson('/api/v1/leaves/'.$foreign->id)->assertNotFound();
     $this->postJson('/api/v1/leaves/'.$foreign->id.'/status', ['status' => 'Approved'])->assertNotFound();
+});
+
+it('returns the admin financial year leave balances in API detail', function () {
+    $depot = directoryDepot('Balance');
+    $caller = directoryStaff($depot, 'Balance Caller');
+    $caller->forceFill(['staff_api_enabled' => true])->save();
+    $person = directoryStaff($depot, 'Balance Person');
+    GeneralSetting::query()->create(['financial_year' => '2026', 'financial_year_from_month' => 4,
+        'financial_year_to_year' => 2027, 'financial_year_to_month' => 3]);
+    $type = LeaveType::create(['leave_name' => 'Annual Leave', 'short_name' => 'AL',
+        'leave_category' => 'Paid Leave', 'applicable_for' => 'all_employees',
+        'max_leaves_per_year' => 10, 'is_active' => true]);
+    $unlimited = LeaveType::create(['leave_name' => 'Unlimited Leave', 'short_name' => 'UL',
+        'leave_category' => 'Unpaid Leave', 'applicable_for' => 'all_employees', 'is_active' => true]);
+    $selected = Leave::create(['user_id' => $person->id, 'leave_for' => 'general', 'leave_type_id' => $type->id,
+        'from_date' => '2026-04-01', 'to_date' => '2026-04-02', 'number_of_days' => 2, 'status' => 'Pending']);
+    Leave::create(['user_id' => $person->id, 'leave_for' => 'general', 'leave_type_id' => $type->id,
+        'from_date' => '2026-05-01', 'to_date' => '2026-05-01', 'number_of_days' => 1, 'status' => 'Approved']);
+    Leave::create(['user_id' => $person->id, 'leave_for' => 'general', 'leave_type_id' => $type->id,
+        'from_date' => '2026-06-01', 'to_date' => '2026-06-01', 'number_of_days' => 1, 'status' => 'Rejected']);
+    Leave::create(['user_id' => $person->id, 'leave_for' => 'general', 'leave_type_id' => $type->id,
+        'from_date' => '2026-03-31', 'to_date' => '2026-03-31', 'number_of_days' => 1, 'status' => 'Approved']);
+
+    $this->withToken(directoryToken($caller))->getJson('/api/v1/leaves/'.$selected->id)
+        ->assertOk()->assertJsonPath('data.financial_year_start', '2026-04-01')
+        ->assertJsonPath('data.financial_year_end', '2027-03-31')
+        ->assertJsonPath('data.balances.0.leave_type_id', $type->id)
+        ->assertJsonPath('data.balances.0.limit', 10)
+        ->assertJsonPath('data.balances.0.used', 3)
+        ->assertJsonPath('data.balances.0.available', 7)
+        ->assertJsonPath('data.balances.1.leave_type_id', $unlimited->id)
+        ->assertJsonPath('data.balances.1.limit', null)
+        ->assertJsonPath('data.balances.1.available', null);
 });
 
 it('allows staff to decide pending leaves once and records remarks', function () {

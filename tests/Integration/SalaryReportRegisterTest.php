@@ -81,6 +81,47 @@ class SalaryReportRegisterTest extends TestCase
         return ['year' => 2026, 'month' => 9, 'depot_id' => 1, 'role_id' => 'all'];
     }
 
+    public function test_staff_payroll_download_apis_use_profile_depot_and_approved_payroll(): void
+    {
+        Schema::table('users', fn (Blueprint $t) => $t->boolean('staff_api_enabled')->default(false));
+        $staff = User::factory()->create(['name' => 'App Staff']);
+        $staff->assignRole(Role::firstOrCreate(['name' => 'Staff', 'guard_name' => 'web']));
+        DB::table('staff_profiles')->insert(['user_id' => $staff->id, 'depot_id' => 1]);
+        $staff->forceFill(['is_active' => true, 'staff_api_enabled' => true])->save();
+        $payroll = $this->payroll();
+        DB::table('depots')->insert(['id' => 2, 'name' => 'Other Depot']);
+        SalaryProcessing::create(['year' => 2026, 'month' => 10, 'depot_id' => 2, 'status' => 'Approved']);
+        \Laravel\Sanctum\Sanctum::actingAs($staff, ['type:staff']);
+        $this->assertTrue($staff->hasRole('Staff'));
+        $this->assertTrue($staff->currentAccessToken()->can('type:staff'));
+        $this->assertTrue($staff->is_active);
+        $this->assertTrue($staff->staff_api_enabled);
+        $this->assertSame(1, $staff->staffProfile?->depot_id);
+
+        $this->getJson('/api/v1/salary-slips/users?year=2026&month=9')
+            ->assertOk()->assertJsonCount(5, 'data');
+        $this->getJson('/api/v1/salary-slips/users?year=2026&month=10')
+            ->assertOk()->assertJsonCount(0, 'data');
+        $userId = $payroll->items()->firstOrFail()->user_id;
+        $this->get('/api/v1/salary-slips/pdf?year=2026&month=9&user_id='.$userId)
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get('/api/v1/salary-slips/pdf?year=2026&month=10&user_id='.$userId)->assertNotFound();
+        $this->post('/api/v1/salary-slips/zip', ['year' => 2026, 'month' => 9])
+            ->assertOk()->assertHeader('Content-Type', 'application/zip');
+        $this->get('/api/v1/salary-reports/export?year=2026&month=9')
+            ->assertOk()->assertDownload();
+        $filtered = $this->get('/api/v1/salary-reports/export?year=2026&month=9&role=Staff')
+            ->assertOk()->assertDownload();
+        \PhpOffice\PhpSpreadsheet\Cell\Cell::setValueBinder(new \PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder());
+        $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($filtered->baseResponse->getFile()->getPathname());
+        $this->assertSame(5, $book->getActiveSheet()->getHighestDataRow());
+        $book->disconnectWorksheets();
+        $this->getJson('/api/v1/salary-reports/export?year=2026&month=9&role_id=1')
+            ->assertUnprocessable()->assertJsonValidationErrors('role_id');
+        \Laravel\Sanctum\Sanctum::actingAs($staff, ['type:controller']);
+        $this->getJson('/api/v1/salary-slips/users?year=2026&month=9')->assertForbidden();
+    }
+
     public function test_salary_edit_users_are_paged_and_keep_saved_deductions(): void
     {
         Schema::create('leave_types', function (Blueprint $table) {

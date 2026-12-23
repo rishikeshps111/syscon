@@ -179,7 +179,7 @@ class SalaryReportController extends Controller implements HasMiddleware
         ];
     }
 
-    private function reportData(array $filters): array
+    public function reportData(array $filters): array
     {
         $relations = ['depot', 'approver', 'items.user.roles', 'items.salaryProcessing.depot'];
         foreach (['staffProfile', 'driverProfile', 'housekeepingProfile', 'controllerProfile', 'supervisorProfile'] as $profile) {
@@ -224,7 +224,7 @@ class SalaryReportController extends Controller implements HasMiddleware
         return $filters['year'] && $filters['month'] && $filters['depot_id'] && $filters['role_id'] !== null;
     }
 
-    private function fileName(array $report, string $extension): string
+    public function fileName(array $report, string $extension): string
     {
         return $this->fileBaseName($report) . ".{$extension}";
     }

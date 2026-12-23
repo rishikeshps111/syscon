@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Leave;
 use App\Models\LeaveType;
+use App\Support\LeaveBalances;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,12 +44,17 @@ class LeaveController extends Controller
         $filters = $request->validate([
             'search_text' => ['nullable', 'string', 'max:255'],
             'user_type' => ['nullable', Rule::in(['Supervisor', 'Controller', 'Staff', 'Driver', 'Housekeeping'])],
+            'leave_for' => ['nullable', Rule::in(['general', 'shift-based'])],
             'leave_type' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::in(['Pending', 'Rejected', 'Approved'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $query = Leave::query()->with(self::USER_RELATIONS);
+
+        if (filled($filters['leave_for'] ?? null)) {
+            $query->where('leave_for', $filters['leave_for'] === 'shift-based' ? 'driver' : $filters['leave_for']);
+        }
 
         if (filled($filters['user_type'] ?? null)) {
             $query->whereHas('user.roles', fn (Builder $roles) => $roles->where('name', $filters['user_type']));
@@ -86,7 +92,26 @@ class LeaveController extends Controller
         $this->authorizeStaffToken($request);
         $leave = Leave::query()->with(self::USER_RELATIONS)->findOrFail($leave->id);
 
-        return response()->json(['success' => true, 'data' => $this->leaveData($leave)]);
+        $calculator = app(LeaveBalances::class);
+        [$start, $end] = $calculator->financialYearRange();
+        $balances = $calculator->activeLeaveTypesFor($leave->leave_for)->get()
+            ->map(function (LeaveType $type) use ($calculator, $leave, $start, $end) {
+                $balance = $calculator->leaveTypeBalance($leave->user_id, $type, $start, $end, null, $leave->leave_for);
+
+                return [
+                    'leave_type_id' => $balance['leave_type_id'],
+                    'label' => $balance['label'],
+                    'limit' => $balance['limit'],
+                    'used' => $balance['used'],
+                    'available' => $balance['remaining'],
+                ];
+            })->values();
+
+        return response()->json(['success' => true, 'data' => $this->leaveData($leave) + [
+            'financial_year_start' => $start->toDateString(),
+            'financial_year_end' => $end->toDateString(),
+            'balances' => $balances,
+        ]]);
     }
 
     public function changeStatus(Request $request, Leave $leave): JsonResponse
