@@ -12,6 +12,7 @@ use App\Models\District;
 use App\Models\Location;
 use App\Models\State;
 use App\Models\User;
+use App\Support\PeopleImportColumns;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
@@ -83,6 +84,9 @@ class BulkEmployeeUpdateController extends BulkImportController
 
     private function columns(string $role): array
     {
+        if ($role === 'Driver') {
+            return array_values(array_diff(PeopleImportColumns::DRIVERS, ['ref_code', 'passcode', 'age']));
+        }
         return array_values(array_unique(array_merge(self::COMMON,
             $role === 'Driver' ? self::DRIVER : self::OFFICE,
             in_array($role, ['Driver', 'Housekeeping'], true)
@@ -93,16 +97,26 @@ class BulkEmployeeUpdateController extends BulkImportController
     private function settings(string $module, array $roles): array
     {
         $headers = ['ref_code', 'name'];
-        foreach ($roles as $role) $headers = array_merge($headers, $this->columns($role));
-        $headers = array_values(array_unique($headers));
+        if ($module === 'drivers') {
+            $headers = PeopleImportColumns::DRIVERS;
+        } elseif ($module === 'staff') {
+            $headers = PeopleImportColumns::STAFF;
+        } else {
+            foreach ($roles as $role) $headers = array_merge($headers, $this->columns($role));
+            $headers = array_values(array_unique($headers));
+        }
         return [
             'label' => $module === 'staff' ? 'Employees' : ucfirst($module),
             'index_route' => self::MODULES[$module][1].'-management.index',
             'headers' => $headers,
+            'sample_headers' => $module === 'staff' ? PeopleImportColumns::STAFF_HEADINGS : ($module === 'drivers' ? PeopleImportColumns::DRIVERS : array_map(Str::headline(...), $headers)),
             'instructions' => array_map(fn ($field) => [
                 'column' => $field, 'required' => $field === 'ref_code' ? 'Yes' : 'No',
                 'instruction' => match ($field) {
                     'ref_code' => 'Existing employee reference code. Used only to match the employee; cannot be changed here.',
+                    'passcode', 'role' => 'Leave blank. This field cannot be changed by bulk update.',
+                    'age' => 'Leave blank. Age is calculated from Date of Birth.',
+                    'status' => 'Active or Inactive. Updates the employee active status.',
                     'name' => 'Current name is included in the sample. Edit it only when the employee name should change.',
                     'reporting_to' => 'Reference code of an eligible reporting manager.',
                     'designation', 'depot', 'state', 'district', 'location', 'branch' => 'Exact existing name, not a database ID.',
@@ -139,18 +153,20 @@ class BulkEmployeeUpdateController extends BulkImportController
             $book = new Spreadsheet;
             try {
                 $sheet = $book->getActiveSheet()->setTitle('Employee Bulk Update');
-                $sheet->fromArray(array_map(fn ($field) => Str::headline($field), $config['headers']), null, 'A1');
+                $sheet->fromArray($config['sample_headers'], null, 'A1');
                 $line = 2;
+                $refColumn = Coordinate::stringFromColumnIndex(array_search('ref_code', $config['headers'], true) + 1);
+                $nameColumn = Coordinate::stringFromColumnIndex(array_search('name', $config['headers'], true) + 1);
                 foreach ($query->orderBy('name')->orderBy('id')->cursor() as $user) {
-                    $sheet->setCellValueExplicit('A'.$line, (string) $user->ref_code, DataType::TYPE_STRING);
-                    $sheet->setCellValueExplicit('B'.$line, $user->name, DataType::TYPE_STRING);
+                    $sheet->setCellValueExplicit($refColumn.$line, (string) $user->ref_code, DataType::TYPE_STRING);
+                    $sheet->setCellValueExplicit($nameColumn.$line, $user->name, DataType::TYPE_STRING);
                     $line++;
                 }
                 $last = Coordinate::stringFromColumnIndex(count($config['headers']));
                 $sheet->getStyle('A1:'.$last.'1')->getFont()->setBold(true);
                 $sheet->getStyle('A2:'.$last.max(2, $line - 1))->getNumberFormat()->setFormatCode('@');
                 foreach (range(1, count($config['headers'])) as $index) $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($index))->setWidth(24);
-                $sheet->freezePane('C2');
+                $sheet->freezePane('A2');
                 IOFactory::createWriter($book, 'Xlsx')->save('php://output');
             } finally {
                 $book->disconnectWorksheets();
@@ -187,7 +203,17 @@ class BulkEmployeeUpdateController extends BulkImportController
             $request->validate(['csv_file' => ['required', 'file', 'mimes:xlsx,xls', 'extensions:xlsx,xls', 'max:5120']]);
             [$rows, $errors] = $this->readSpreadsheet($request->file('csv_file')->getRealPath(), ['ref_code'], true);
             if ($errors) throw ValidationException::withMessages(['csv_file' => $errors]);
+            if ($module === 'staff') {
+                foreach ($rows as &$row) {
+                    if (array_key_exists('emergency_contact_number', $row['data'])) {
+                        $row['data']['emergency_contact_no'] = $row['data']['emergency_contact_number'];
+                        unset($row['data']['emergency_contact_number']);
+                    }
+                }
+                unset($row);
+            }
             $allowed = $this->settings($module, $roles)['headers'];
+            foreach ($roles as $role) $allowed = array_merge($allowed, $this->columns($role));
             foreach (array_keys($rows[0]['data']) as $header) {
                 if (! in_array($header, $allowed, true)) $errors[] = "Unsupported update column: {$header}.";
             }
@@ -250,6 +276,15 @@ class BulkEmployeeUpdateController extends BulkImportController
         $line = $row['line'];
         $fail = fn ($message) => throw ValidationException::withMessages(['csv_file' => "Row {$line}: {$message}"]);
         $data = array_filter(array_map(fn ($value) => trim((string) $value), $row['data']), fn ($value) => $value !== '');
+        foreach (['passcode', 'role'] as $protected) {
+            if (isset($data[$protected])) $fail("{$protected} cannot be changed by bulk update; leave it blank.");
+        }
+        unset($data['age']);
+        if (isset($data['status'])) {
+            if (! in_array(Str::lower($data['status']), ['active', 'inactive'], true)) $fail('Status must be Active or Inactive.');
+            $data['is_active'] = Str::lower($data['status']) === 'active' ? '1' : '0';
+            unset($data['status']);
+        }
         $ref = $data['ref_code'] ?? '';
         if ($ref === '' || mb_strlen($ref) > 100) $fail('Ref Code is required and must not exceed 100 characters.');
         $users = $this->employees($roles)->where('ref_code', $ref)->when($lock, fn ($q) => $q->lockForUpdate())->limit(2)->get();
@@ -264,7 +299,11 @@ class BulkEmployeeUpdateController extends BulkImportController
         if (isset($state['targets'][$line]) && $state['targets'][$line] !== $identity) $fail('Employee matching changed. Upload and validate the file again.');
         $state['targets'][$line] = $identity;
         unset($data['ref_code']);
-        foreach (array_keys($data) as $field) if (! in_array($field, $this->columns($role), true)) $fail("{$field} cannot be updated for {$role} employees.");
+        $allowed = $this->columns($role);
+        if ($role !== 'Driver' && in_array($role, ['Staff', 'Housekeeping', 'Controller', 'Supervisor'], true)) {
+            $allowed = array_values(array_unique(array_merge($allowed, array_diff(PeopleImportColumns::STAFF, ['ref_code', 'role', 'age', 'status']))));
+        }
+        foreach (array_keys($data) as $field) if (! in_array($field, $allowed, true)) $fail("{$field} cannot be updated for {$role} employees.");
         $map = ['designation' => 'designation_id', 'depot' => 'depot_id', 'state' => 'state_id', 'district' => 'district_id', 'location' => 'location_id', 'branch' => 'branch_location_id'];
         $models = ['designation' => Designation::class, 'depot' => Depot::class, 'state' => State::class, 'district' => District::class, 'location' => Location::class, 'branch' => BranchLocation::class];
         $context = $profile->getAttributes();
@@ -285,7 +324,7 @@ class BulkEmployeeUpdateController extends BulkImportController
             $data['reporting_to'] = $matches->first()->id;
         }
         foreach ($data as $field => &$value) {
-            if (in_array($field, ['date_of_birth', 'date_of_joining', 'joining_date', 'issue_date', 'expiry_date', 'badge_issue_date', 'medical_fitness_expiry'], true)) {
+            if (in_array($field, ['date_of_birth', 'date_of_joining', 'joining_date', 'issue_date', 'expiry_date', 'badge_issue_date', 'medical_fitness_date', 'medical_fitness_expiry', 'exit_date'], true)) {
                 $parsed = $this->parseImportDate($value);
                 if (! $parsed) $fail("{$field} must be a valid date in dd-mm-yyyy format.");
                 $value = $parsed->format('Y-m-d');
@@ -311,6 +350,9 @@ class BulkEmployeeUpdateController extends BulkImportController
         $route->setParameter($role === 'Driver' ? 'driver_management' : 'staff_management', $user);
         $form->setRouteResolver(fn () => $route);
         $rules = $form->rules();
+        if ($role === 'Driver' && ! isset($data['medical_fitness_date']) && isset($data['date_of_birth'])) {
+            $rules['date_of_birth'] = ['required', 'date'];
+        }
         if ($role === 'Housekeeping') {
             $extra = new UpdateHousekeepingManagementRequest;
             $extra->replace($context);

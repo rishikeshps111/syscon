@@ -4,6 +4,7 @@ namespace Tests\Integration;
 
 use App\Http\Middleware\TrackStaffUserLog;
 use App\Models\User;
+use App\Support\PeopleImportColumns;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -121,20 +122,29 @@ class BulkEmployeeUpdateTest extends TestCase
             $book = $this->sample($module);
             try {
                 $sheet = $book->getActiveSheet();
-                $this->assertSame('Ref Code', $sheet->getCell('A1')->getValue());
-                $this->assertSame('Name', $sheet->getCell('B1')->getValue());
+                $expectedHeadings = $module === 'staff' ? PeopleImportColumns::STAFF_HEADINGS
+                    : ($module === 'drivers' ? PeopleImportColumns::DRIVERS : null);
+                if ($expectedHeadings) {
+                    $this->assertSame($expectedHeadings, $sheet->rangeToArray('A1:'.$sheet->getHighestDataColumn().'1')[0]);
+                } else {
+                    $this->assertSame('Ref Code', $sheet->getCell('A1')->getValue());
+                    $this->assertSame('Name', $sheet->getCell('B1')->getValue());
+                }
+                $headings = $sheet->rangeToArray('A1:'.$sheet->getHighestDataColumn().'1')[0];
+                $refColumn = array_search($module === 'drivers' ? 'ref_code' : 'Ref Code', $headings, true) + 1;
+                $nameColumn = array_search($module === 'drivers' ? 'name' : 'Name', $headings, true) + 1;
                 $this->assertSame($module === 'staff' ? 5 : 2, $sheet->getHighestDataRow());
                 $found = false;
                 $refs = [];
                 for ($r = 2; $r <= $sheet->getHighestDataRow(); $r++) {
-                    $refs[] = $sheet->getCell('A'.$r)->getValue();
-                    if ($sheet->getCell('A'.$r)->getValue() === $this->employees[$role]->ref_code) {
+                    $refs[] = $sheet->getCell([$refColumn, $r])->getValue();
+                    if ($sheet->getCell([$refColumn, $r])->getValue() === $this->employees[$role]->ref_code) {
                         $found = true;
-                        $this->assertSame($role.' Employee', $sheet->getCell('B'.$r)->getValue());
-                        $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('A'.$r)->getDataType());
+                        $this->assertSame($role.' Employee', $sheet->getCell([$nameColumn, $r])->getValue());
+                        $this->assertSame(DataType::TYPE_STRING, $sheet->getCell([$refColumn, $r])->getDataType());
                     }
-                    for ($c = 3; $c <= \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn()); $c++) {
-                        $this->assertNull($sheet->getCell([$c, $r])->getValue());
+                    for ($c = 1; $c <= \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn()); $c++) {
+                        if ($c !== $refColumn && $c !== $nameColumn) $this->assertNull($sheet->getCell([$c, $r])->getValue());
                     }
                 }
                 $this->assertTrue($found, $role.' must be present in its module sample');
@@ -182,11 +192,30 @@ class BulkEmployeeUpdateTest extends TestCase
         $row = $sheet->rangeToArray('A2:'.$sheet->getHighestDataColumn().'2')[0];
         $result = $this->updateFile('drivers', $headers, [$row]);
         $this->assertSame(0, $result['updated']); $this->assertSame(1, $result['unchanged']);
-        $row[array_search('Account Number', $headers, true)] = '000567';
+        $row[array_search('account_number', $headers, true)] = '000567';
         $result = $this->updateFile('drivers', $headers, [$row]);
         $this->assertSame(1, $result['updated']);
         $this->assertSame('000567', $this->employees['Driver']->driverProfile->fresh()->account_number);
         $book->disconnectWorksheets();
+    }
+
+    public function test_staff_import_headings_update_status_and_emergency_contact(): void
+    {
+        $staff = $this->employees['Staff'];
+        $result = $this->updateFile('staff', ['Name', 'Ref Code', 'Status', 'Emergency Contact Number'],
+            [[$staff->name, $staff->ref_code, 'Inactive', '0123456789']]);
+        $this->assertSame(1, $result['updated']);
+        $this->assertFalse($staff->fresh()->is_active);
+        $this->assertSame('0123456789', $staff->staffProfile->fresh()->emergency_contact_no);
+    }
+
+    public function test_protected_import_columns_reject_entered_values(): void
+    {
+        foreach ([['drivers', 'Passcode', $this->employees['Driver']], ['staff', 'Role', $this->employees['Staff']]] as [$module, $field, $employee]) {
+            $token = $this->prepare($module, ['Name', 'Ref Code', $field],
+                [[$employee->name, $employee->ref_code, 'changed']])->assertOk()->json('token');
+            $this->step($module, $token, 'validate')->assertUnprocessable()->assertJsonValidationErrors('csv_file');
+        }
     }
 
     public function test_unknown_missing_duplicate_and_wrong_module_references_save_nothing(): void
@@ -440,15 +469,15 @@ class BulkEmployeeUpdateTest extends TestCase
         try {
             $sheet = $book->getActiveSheet();
             $this->assertSame(3, $sheet->getHighestDataRow());
-            $this->assertSame($this->employees['Staff']->ref_code, $sheet->getCell('A2')->getValue());
-            $this->assertSame('Staff Employee', $sheet->getCell('B2')->getValue());
-            $this->assertSame($this->employees['Supervisor']->ref_code, $sheet->getCell('A3')->getValue());
+            $this->assertSame('Staff Employee', $sheet->getCell('A2')->getValue());
+            $this->assertSame($this->employees['Staff']->ref_code, $sheet->getCell('D2')->getValue());
+            $this->assertSame($this->employees['Supervisor']->ref_code, $sheet->getCell('D3')->getValue());
         } finally { $book->disconnectWorksheets(); }
         $book = $this->sample('staff', ['sample_scope' => 'all']);
         $this->assertSame(5, $book->getActiveSheet()->getHighestDataRow());
         $book->disconnectWorksheets();
         $book = $this->sample('drivers', ['sample_scope' => 'selected', 'user_ids' => [$this->employees['Driver']->id]]);
-        $this->assertSame('0002', $book->getActiveSheet()->getCell('A2')->getValue());
+        $this->assertSame('0002', $book->getActiveSheet()->getCell('B2')->getValue());
         $this->assertSame(2, $book->getActiveSheet()->getHighestDataRow());
         $book->disconnectWorksheets();
     }

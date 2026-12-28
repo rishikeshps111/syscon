@@ -25,7 +25,7 @@
                         Download the sample with existing employees' <strong>Ref Code and Name</strong>. Fill only the values you want to change.
                         Only Ref Code is required; unused columns and rows may be removed. Blank cells keep existing values, including UAN.
                         A populated Name cell updates the employee name. Employees without a Ref Code must have one assigned individually first.
-                        Roles, login credentials, salary and documents cannot be changed here. No employees are created.
+                        Roles, login credentials, salary and documents cannot be changed here. Leave protected columns such as Role and Passcode blank; entered values are rejected. No employees are created.
                         Keep this page open until completion. The complete file is validated before saving in batches of 25; completed batches remain saved if a later batch fails.
                     </div>
                 @elseif (in_array($module, ['drivers', 'staff'], true))
@@ -89,7 +89,7 @@
                     </form>
                 @endif
               <div class="instrction-odr">
-                    <p class="mb-2">{{ $updating ? 'Keep Ref Code and any columns you want to update, in any order:' : 'Use these columns in this exact order:' }}</p>
+                    <p class="mb-2">{{ $updating ? (in_array($module, ['staff', 'drivers'], true) ? 'The downloaded template uses the Import columns in the same order. Keep Ref Code; unused columns may be removed or reordered on upload:' : 'Keep Ref Code and any columns you want to update, in any order:') : 'Use these columns in this exact order:' }}</p>
                 <code class="d-block mb-3">{{ implode(', ', $config['sample_headers'] ?? $config['headers']) }}</code>
               </div>
                 <div class="table-over mb-3">
