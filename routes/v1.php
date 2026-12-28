@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\V1\EmployeeIncidentController;
 use App\Http\Controllers\Api\V1\GeneralSettingController;
 use App\Http\Controllers\Api\V1\LeaveController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\OemController;
+use App\Http\Controllers\Api\V1\RouteController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Controllers\Api\V1\TripCancellationController;
 use App\Http\Controllers\Api\V1\TripController;
@@ -86,6 +88,14 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/drivers/{driver}/qr/download', [DriverManagementController::class, 'downloadQr'])->name('drivers.qr.download');
         Route::get('/drivers/{driver}/qr', [DriverManagementController::class, 'qr'])->name('drivers.qr');
         Route::get('/drivers/{driver}', [DriverManagementController::class, 'show'])->name('drivers.show');
+
+        Route::get('/oems/filter-options', [OemController::class, 'filterOptions'])->name('oems.filter-options');
+        Route::get('/oems', [OemController::class, 'index'])->name('oems.index');
+        Route::get('/oems/{oem}/documents/{document}/preview', [OemController::class, 'previewDocument'])->name('oems.documents.preview');
+        Route::get('/oems/{oem}/documents', [OemController::class, 'documents'])->name('oems.documents');
+        Route::get('/oems/{oem}/trip-sheets', [OemController::class, 'tripSheets'])->name('oems.trip-sheets');
+        Route::get('/oems/{oem}', [OemController::class, 'show'])->name('oems.show');
+        Route::get('/routes', [RouteController::class, 'index'])->name('routes.index');
 
         Route::prefix('driver/trips')->name('driver.trips.')->group(function () {
             Route::get('/today', [TripController::class, 'driverToday'])->name('today');

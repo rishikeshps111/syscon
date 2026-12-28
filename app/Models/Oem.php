@@ -108,6 +108,11 @@ class Oem extends Model
         return $this->hasMany(OemDepot::class);
     }
 
+    public function vehicles(): HasMany
+    {
+        return $this->hasMany(Vehicle::class);
+    }
+
     public function primaryStateMapping(): HasOne
     {
         return $this->hasOne(OemStateMapping::class)->where('is_primary', true);
