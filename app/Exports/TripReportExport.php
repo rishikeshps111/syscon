@@ -5,6 +5,7 @@ namespace App\Exports;
 use App\Http\Controllers\TripController;
 use App\Models\TripSheetEntry;
 use App\Support\DorReportValues;
+use App\Support\ReportShift;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -167,7 +168,7 @@ class TripReportExport extends DefaultValueBinder implements FromCollection, Wit
             $this->cell($dor?->bus_no ?: $vehicle?->vehicle_no),
             $this->cell($dor?->duty ?: $trip?->trip_title),
             $this->cell($entry->service_code),
-            $this->cell($dor?->shift ?: ucfirst((string) $entry->side)),
+            ReportShift::for($entry, $dor),
             $this->cell($driver?->user?->ref_code),
             $this->cell($dor?->schedule_start_time ?: $this->time($entry->departure_time)),
             $this->cell($dor?->schedule_end_time ?: $this->time($entry->arrival_time)),

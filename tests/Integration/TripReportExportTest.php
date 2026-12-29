@@ -3,8 +3,10 @@
 namespace Tests\Integration;
 
 use App\Exports\TripReportExport;
+use App\Exports\DorReportExport;
 use App\Models\{Depot, TripAssignment, TripSheetEntry, TripSheetEntryDor, Vehicle};
 use App\Models\Route as RouteModel;
+use App\Support\ReportShift;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +75,56 @@ class TripReportExportTest extends TripAssignmentTestCase
         }
     }
 
+    public function test_shift_classification_uses_actual_then_scheduled_start_time(): void
+    {
+        $entry = $this->reportEntry();
+        $dor = $entry->dor;
+        $dor->shift = 'Morning';
+
+        foreach ([
+            '05:59' => 'Night', '06:00' => 'Morning', '11:59' => 'Morning',
+            '12:00' => 'Afternoon', '16:59' => 'Afternoon',
+            '17:00' => 'Evening', '20:59' => 'Evening',
+            '21:00' => 'Night', '00:00' => 'Night',
+        ] as $time => $expected) {
+            $entry->actual_start_time = $time;
+            $this->assertSame($expected, ReportShift::for($entry, $dor), $time);
+        }
+
+        $entry->actual_start_time = null;
+        $dor->actual_start_time = null;
+        $entry->departure_time = '14:15';
+        $this->assertSame('Afternoon', ReportShift::for($entry, $dor));
+        $entry->departure_time = null;
+        $dor->schedule_start_time = null;
+        $this->assertSame('-', ReportShift::for($entry, $dor));
+        $entry->setRelation('dor', null);
+        $this->assertSame('-', $this->exportFor($entry)->collection()->sole()[6]);
+    }
+
+    public function test_trip_and_dor_exports_and_preview_use_the_same_time_based_shift(): void
+    {
+        $entry = $this->reportEntry();
+        $entry->actual_start_time = '18:15';
+        $entry->departure_time = '08:00';
+        $entry->dor->shift = 'Morning';
+        $entry->dor->actual_start_time = '08:10';
+        $entry->dor->setRelation('tripSheetEntry', $entry);
+
+        $this->assertSame('Evening', $this->exportFor($entry)->collection()->sole()[6]);
+        $columns = ['shift' => 'Shift'];
+        $preview = app(\App\Http\Controllers\DorReportController::class)->rowData($entry->dor, 0, $columns);
+        $this->assertSame('Evening', $preview['shift']);
+
+        $query = \Mockery::mock();
+        $query->shouldReceive('get')->once()->andReturn(collect([$entry->dor]));
+        $this->assertSame('Evening', (new DorReportExport($query, $columns))->collection()->sole()[0]);
+
+        $this->workbook($this->exportFor($entry), function ($sheet) {
+            $this->assertSame('Evening', $sheet->getCell('G2')->getValue());
+        });
+    }
+
     public function test_excel_columns_show_route_ser_and_driver_reference_and_preserve_other_columns(): void
     {
         $entry = $this->reportEntry();
@@ -129,7 +181,7 @@ class TripReportExportTest extends TripAssignmentTestCase
         $export = $this->exportFor($entry, $keys);
         $row = array_combine($keys, $export->collection()->sole());
         $this->assertSame('12M', $row['model_9m_12m']);
-        $this->assertSame('Evening', $row['shift']);
+        $this->assertSame('Morning', $row['shift']);
         $this->assertSame('10', $row['start_punc']);
         $this->assertSame('266', $row['schedule_km']);
         $this->assertSame('266', $row['actual_route_km']);

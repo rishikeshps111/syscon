@@ -27,7 +27,7 @@ class DorReportValues
             : max(0, min($schedule ?? $odo, $odo ?? $schedule) - $loss);
 
         return [
-            'shift' => $dor->shift ?: ($entry?->side ? ucfirst((string) $entry->side) : 'Morning'),
+            'shift' => $entry ? ReportShift::for($entry, $dor) : '-',
             'schedule_start_time' => self::time($dor->schedule_start_time ?: $entry?->departure_time),
             'schedule_end_time' => self::time($dor->schedule_end_time ?: $entry?->arrival_time),
             'actual_start_time' => self::time($dor->actual_start_time ?: $entry?->actual_start_time),

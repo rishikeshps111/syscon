@@ -13,6 +13,7 @@ use App\Models\State;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Yajra\DataTables\Facades\DataTables;
@@ -86,7 +87,9 @@ class DepotController extends Controller implements HasMiddleware
 
     public function create(Request $request)
     {
-        abort_unless($request->id || $request->user()->hasRole('Super Admin'), 403);
+        if ($request->id) {
+            abort_unless($request->user()->can('depots.edit'), 403);
+        }
         $states = State::orderBy('name')->get(['id', 'name']);
 
         if ($request->id) {
@@ -124,15 +127,22 @@ class DepotController extends Controller implements HasMiddleware
 
     public function store(StoreDepotRequest $request)
     {
-        abort_unless($request->user()->hasRole('Super Admin'), 403);
         $data = $request->validated();
         $branchIds = $data['branch_location_ids'] ?? [];
         unset($data['branch_location_ids']);
 
-        $depot = Depot::create($data);
-        $depot->code = generate_code('Depot Module', $depot->id, 3, 'DPM');
-        $depot->save();
-        $depot->branchLocations()->sync($branchIds);
+        $depot = DB::transaction(function () use ($request, $data, $branchIds): Depot {
+            $depot = Depot::create($data);
+            $depot->code = generate_code('Depot Module', $depot->id, 3, 'DPM');
+            $depot->save();
+            $depot->branchLocations()->sync($branchIds);
+
+            if ($request->user()->hasRole('Staff')) {
+                $request->user()->additionalStaffDepots()->attach($depot->id);
+            }
+
+            return $depot;
+        });
 
         return response()->json([
             'success' => true,
