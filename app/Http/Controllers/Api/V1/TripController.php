@@ -125,13 +125,15 @@ class TripController extends Controller
     {
         $validated = $request->validate([
             'status' => ['nullable', 'string', 'in:' . implode(',', array_keys(TripSheet::STATUSES))],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $depotId = $this->userDepotId($request);
         $today = Carbon::today()->toDateString();
 
         if (! $depotId) {
-            return TripResource::collection(collect())->additional([
+            return TripResource::collection(TripSheetEntry::query()->whereRaw('1 = 0')->paginate($validated['per_page'] ?? 10))->additional([
                 'meta' => [
                     'date' => Carbon::parse($today)->format('d M Y'),
                     'total_count' => 0,
@@ -170,7 +172,7 @@ class TripController extends Controller
                     ->where('vehicle_no', 'like', '%'.$search.'%')));
         }
 
-        $records = $this->applyTodayTripOrder($query)->get();
+        $records = $this->applyTodayTripOrder($query)->paginate($validated['per_page'] ?? 10);
 
         return TripResource::collection($records)->additional([
             'meta' => [

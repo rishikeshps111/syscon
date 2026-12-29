@@ -5,6 +5,10 @@ The supervisor endpoints `GET /api/v1/trips/{tripSheetEntry}/available-drivers` 
 including resources assigned to overlapping trips. Each item has a `conflicts` array
 with the affected trip entry, code, service, date, duty times, status, and current
 driver and vehicle IDs.
+Use `search` to match driver name or code, or vehicle number or code. Both lists
+accept `page` and `per_page` (10 by default, up to 100). Results are returned in
+`data.data`, with pagination fields such as `current_page`, `last_page`, and `total`
+under `data`.
 
 For `PATCH /api/v1/trips/{tripSheetEntry}/driver` and
 `PATCH /api/v1/trips/{tripSheetEntry}/vehicle`, send `driver_profile_id` or `vehicle_id`.

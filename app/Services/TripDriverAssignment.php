@@ -45,7 +45,8 @@ class TripDriverAssignment
         return $drivers->reject(fn ($driver) => (! $allowBusy && in_array((int) $driver->id, $busy, true))
             || $leaves->contains(fn ($leave) => (int) $leave->user_id === (int) $driver->user_id
                 && $this->leaveOverlaps($leave, $roster)))
-            ->sortBy(fn ($driver) => $driver->user->name)->values();
+            ->sort(fn ($left, $right) => strcmp($left->user->name, $right->user->name)
+                ?: ($left->id <=> $right->id))->values();
     }
 
     public function change(User $user, int $entryId, int $driverId, ?string $confirmation = null): array

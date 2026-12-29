@@ -50,6 +50,7 @@ class TripResource extends JsonResource
             'schedule_stop_times' => $this->formattedScheduleStopTimes(),
             'depot_schedule_stop_times' => $this->depotScheduleStopTimes(),
             'driver_name' => $this->driverProfile?->user?->name,
+            'driver_code' => $this->driverProfile?->user?->code,
             'depot_name' => $trip?->depot?->name,
             'vehicle_number' => $this->vehicle?->vehicle_no,
             'vehicle_code' => $this->vehicle?->vehicle_code,

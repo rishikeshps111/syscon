@@ -32,6 +32,7 @@ class TripVehicleAssignment
                 ->where('vehicle_no', 'like', '%'.$search.'%')
                 ->orWhere('vehicle_code', 'like', '%'.$search.'%')))
             ->orderBy('vehicle_no')
+            ->orderBy('id')
             ->get(['id', 'vehicle_no', 'vehicle_code', 'depot_id']);
 
         $busy = $this->assignments->busyIds($roster, 'vehicle_id', $vehicles->pluck('id')->all(), $lockedVehicleId !== null);

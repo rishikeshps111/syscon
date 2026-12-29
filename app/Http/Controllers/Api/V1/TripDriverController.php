@@ -8,6 +8,7 @@ use App\Services\RosterReassignmentNotifier;
 use App\Services\TripDriverAssignment;
 use App\Services\TripAssignmentTransfer;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Throwable;
 
 class TripDriverController extends Controller
@@ -15,16 +16,30 @@ class TripDriverController extends Controller
     public function available(Request $request, TripSheetEntry $tripSheetEntry, TripDriverAssignment $assignments)
     {
         $roster = $assignments->context($request->user(), $tripSheetEntry);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $perPage = $filters['per_page'] ?? 10;
+        $page = $filters['page'] ?? LengthAwarePaginator::resolveCurrentPage();
+        $drivers = $assignments->available($roster, $tripSheetEntry, false,
+            search: trim($filters['search'] ?? ''), allowBusy: true);
+        $result = new LengthAwarePaginator(
+            $drivers->forPage($page, $perPage)->values(), $drivers->count(), $perPage, $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+        $result->through(fn ($driver) => [
+            'driver_profile_id' => $driver->id,
+            'name' => $driver->user->name,
+            'code' => $driver->user->code,
+            'depot_id' => $driver->depot_id,
+            'conflicts' => app(TripAssignmentTransfer::class)->conflicts($roster, $driver->id, null),
+        ]);
 
         return response()->json([
             'success' => true,
-            'data' => $assignments->available($roster, $tripSheetEntry, false, search: trim((string) $request->query('search', '')), allowBusy: true)->map(fn ($driver) => [
-                'driver_profile_id' => $driver->id,
-                'name' => $driver->user->name,
-                'code' => $driver->user->code,
-                'depot_id' => $driver->depot_id,
-                'conflicts' => app(TripAssignmentTransfer::class)->conflicts($roster, $driver->id, null),
-            ]),
+            'data' => $result,
         ]);
     }
 

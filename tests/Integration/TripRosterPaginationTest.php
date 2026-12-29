@@ -78,6 +78,26 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
         $this->getJson($url.'?search=%20%20')->assertOk()->assertJsonCount(3, 'data');
     }
 
+    public function test_today_trips_paginates_in_existing_order_and_keeps_day_counts(): void
+    {
+        $firstEntry = $this->entryOn('2026-09-08', 1, 'ES42');
+        $secondEntry = $this->entryOn('2026-09-08', 2, 'ES43');
+        $url = '/api/v1/trips/today?per_page=1';
+
+        $first = $this->getJson($url)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.total', 3)->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.total_count', 3);
+        $second = $this->getJson($url.'&page=2')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.current_page', 2)->assertJsonPath('meta.total_count', 3);
+        $third = $this->getJson($url.'&page=3')->assertOk()->assertJsonCount(1, 'data');
+        $this->assertSame([$this->entry->id, $firstEntry->id, $secondEntry->id], [
+            $first->json('data.0.id'), $second->json('data.0.id'), $third->json('data.0.id'),
+        ]);
+        $this->getJson($url.'&page=4')->assertOk()->assertJsonCount(0, 'data')
+            ->assertJsonPath('meta.total_count', 3);
+        $this->getJson($url.'&per_page=101')->assertUnprocessable()->assertJsonValidationErrors('per_page');
+    }
+
     public function test_today_trips_searches_vehicle_number_within_today_and_depot(): void
     {
         $vehicle = Vehicle::create(['depot_id' => 1, 'vehicle_no' => 'BUS-4721',
