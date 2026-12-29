@@ -105,6 +105,7 @@ class StaffManagementController extends Controller implements HasMiddleware
             $user->update(['code' => UserCodeGenerator::generate($role, (int) $data['depot_id'], $user->id)]);
             $this->storeAvatar($request, $user);
             $this->saveEmployeeProfile($user, $role, $data);
+            $this->syncAdditionalStaffDepots($user, $role, $data);
             SalaryComponents::sync($user, $data['salary_components'] ?? []);
             $this->syncEmployeeRoles($user, $role, $data['designation_id'] ?? null);
         });
@@ -137,7 +138,7 @@ class StaffManagementController extends Controller implements HasMiddleware
 
     public function edit(User $staff_management)
     {
-        $record = $staff_management->load(['roles', 'staffProfile', 'housekeepingProfile', 'controllerProfile', 'supervisorProfile']);
+        $record = $staff_management->load(['roles', 'staffProfile', 'housekeepingProfile', 'controllerProfile', 'supervisorProfile', 'additionalStaffDepots']);
         $profile = $this->employeeProfile($record);
         $districts = $profile?->state_id
             ? District::where('state_id', $profile->state_id)->orderBy('name')->get(['id', 'name'])
@@ -169,6 +170,7 @@ class StaffManagementController extends Controller implements HasMiddleware
             ] + (filled($credential) ? ['password' => $credential] : []));
             $this->storeAvatar($request, $staff_management);
             $this->saveEmployeeProfile($staff_management, $role, $data);
+            $this->syncAdditionalStaffDepots($staff_management, $role, $data);
             SalaryComponents::sync($staff_management, $data['salary_components'] ?? []);
             $this->syncEmployeeRoles($staff_management, $role, $data['designation_id'] ?? null);
             if ($previousRole !== $role) {
@@ -441,6 +443,7 @@ class StaffManagementController extends Controller implements HasMiddleware
         if (request()->filled('depot_id')) {
             $query->where(fn ($employee) => $employee
                 ->whereHas('staffProfile', fn ($profile) => $profile->where('depot_id', request('depot_id')))
+                ->orWhereHas('additionalStaffDepots', fn ($depot) => $depot->where('depots.id', request('depot_id')))
                 ->orWhereHas('housekeepingProfile', fn ($profile) => $profile->where('depot_id', request('depot_id')))
                 ->orWhereHas('controllerProfile', fn ($profile) => $profile->where('depot_id', request('depot_id')))
                 ->orWhereHas('supervisorProfile', fn ($profile) => $profile->where('depot_id', request('depot_id'))));
@@ -623,6 +626,18 @@ class StaffManagementController extends Controller implements HasMiddleware
             }
         }
         $user->syncRoles($roles);
+    }
+
+    private function syncAdditionalStaffDepots(User $user, string $role, array $data): void
+    {
+        $selected = $role === 'Staff' ? ($data['additional_depot_ids'] ?? []) : [];
+        $actorDepots = app(\App\Support\DepotAccess::class)->ids(auth()->user());
+        if ($role === 'Staff' && $actorDepots !== null) {
+            $unmanaged = $user->additionalStaffDepots()->withoutGlobalScopes()
+                ->whereNotIn('depots.id', $actorDepots)->pluck('depots.id')->all();
+            $selected = array_merge($selected, $unmanaged);
+        }
+        $user->additionalStaffDepots()->sync($selected);
     }
 
     private function employeeRole(User $user): string

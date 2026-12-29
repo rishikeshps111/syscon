@@ -6,6 +6,9 @@
         $profile = $profile ?? null;
         $selectedRole = old('role', $employeeRole ?? 'Staff');
         $selectedReporting = old('reporting_to', $profile?->reporting_to);
+        $selectedAdditionalDepots = session()->hasOldInput()
+            ? (array) old('additional_depot_ids', [])
+            : ($record?->additionalStaffDepots?->pluck('id')->all() ?? []);
         $countryCodes = ['+91', '+1', '+44', '+61', '+971', '+65', '+60', '+81', '+49', '+33'];
         $locationDefaults = [
             'state_id' => $defaultStateId ?? '',
@@ -153,7 +156,7 @@
                                     <span class="text-danger">{{ $message }}</span>
                                 @enderror
                             </div>
-                            <div class="col-lg-4 o-f-inp mb-3"><label for="depot_id">Depot <span
+                            <div class="col-lg-4 o-f-inp mb-3"><label for="depot_id">Primary depot <span
                                         class="text-danger">*</span></label><select name="depot_id" id="depot_id"
                                     class="form-select shadow-none select2 @error('depot_id') is-invalid @enderror"
                                     required>
@@ -167,6 +170,17 @@
                                 @error('depot_id')
                                     <span class="text-danger">{{ $message }}</span>
                                 @enderror
+                            </div>
+
+                            <div id="additionalDepotsWrap" class="col-lg-4 o-f-inp mb-3">
+                                <label for="additional_depot_ids">Additional depots</label>
+                                <select name="additional_depot_ids[]" id="additional_depot_ids" class="form-select shadow-none select2" multiple>
+                                    @foreach ($depots as $depot)
+                                        <option value="{{ $depot->id }}" @selected(in_array($depot->id, $selectedAdditionalDepots))>{{ $depot->name }}</option>
+                                    @endforeach
+                                </select>
+                                @error('additional_depot_ids') <span class="text-danger">{{ $message }}</span> @enderror
+                                @error('additional_depot_ids.*') <span class="text-danger">{{ $message }}</span> @enderror
                             </div>
 
                             <div id="passwordWrap" class="col-lg-4 o-f-inp mb-3"><label for="password">Password
@@ -488,6 +502,8 @@
                 function updateCredentialFields() {
                     const role = $('#employeeRole').val();
                     const staff = role === 'Staff';
+                    $('#additionalDepotsWrap').toggle(staff);
+                    $('#additional_depot_ids').prop('disabled', !staff);
                     const passcodeRole = role === 'Controller' || role === 'Supervisor';
                     $('#designationWrap').show();
                     $('#passwordWrap').toggle(staff);
@@ -586,6 +602,14 @@
                     loadSalaryStructure(true);
                 });
                 $('#depot_id').on('change', function() {
+                    const primary = String($(this).val() || '');
+                    const additional = $('#additional_depot_ids');
+                    additional.find('option').each(function() {
+                        const isPrimary = primary !== '' && this.value === primary;
+                        if (isPrimary) this.selected = false;
+                        this.disabled = isPrimary;
+                    });
+                    additional.trigger('change.select2');
                     selectedReporting = null;
                     loadManagers();
                 });
@@ -595,6 +619,7 @@
                     loadSalaryStructure(true);
                 });
                 updateCredentialFields();
+                $('#depot_id').trigger('change');
                 loadManagers();
                 loadSalaryStructure(true);
 

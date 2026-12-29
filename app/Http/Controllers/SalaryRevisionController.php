@@ -46,7 +46,11 @@ class SalaryRevisionController extends Controller
         $query = User::query()->where('is_active', true)
             ->where(fn (Builder $q) => $q->whereHas('driverProfile')->orWhereHas('staffProfile'));
         if (($data['type'] ?? '') === 'depot_staff') {
-            $query->role('Staff')->whereHas('staffProfile', fn (Builder $profile) => $profile->where('depot_id', $data['depot_id'] ?? 0));
+            $query->role('Staff')->where(function (Builder $staff) use ($data): void {
+                $depotId = $data['depot_id'] ?? 0;
+                $staff->whereHas('staffProfile', fn (Builder $profile) => $profile->where('depot_id', $depotId))
+                    ->orWhereHas('additionalStaffDepots', fn (Builder $depots) => $depots->where('depots.id', $depotId));
+            });
         } else {
             $query->role(['Driver', 'Staff']);
         }
@@ -93,7 +97,7 @@ class SalaryRevisionController extends Controller
         }
         foreach ($users as $user) {
             if ($data['type'] === 'depot_staff') {
-                if (! $user->hasRole('Staff') || (int) $user->staffProfile?->depot_id !== (int) $data['depot_id']) {
+                if (! $user->hasRole('Staff') || ! in_array((int) $data['depot_id'], app(\App\Support\DepotAccess::class)->ids($user) ?? [], true)) {
                     throw ValidationException::withMessages(['user_ids' => 'Select Staff from the chosen depot only.']);
                 }
             } elseif (! $user->hasAnyRole(['Driver', 'Staff'])) {

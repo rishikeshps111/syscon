@@ -54,7 +54,7 @@ class EnforceDepotAccess
         foreach ($input as $key => $value) {
             if (in_array($key, ['depot_id', 'from_depot_id', 'to_depot_id'], true) && $value !== null && $value !== '') {
                 abort_unless($access->allows($user, (int) $value), 403);
-            } elseif ($key === 'depot_ids' && is_array($value)) {
+            } elseif (in_array($key, ['depot_ids', 'additional_depot_ids'], true) && is_array($value)) {
                 foreach ($value as $id) {
                     abort_unless($access->allows($user, (int) $id), 403);
                 }

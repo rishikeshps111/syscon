@@ -46,6 +46,8 @@ class SaveUnifiedStaffRequest extends FormRequest
             'password' => [Rule::requiredIf($creating && $role === 'Staff'), 'nullable', 'string', 'min:8'],
             'passcode' => [Rule::requiredIf($creating && in_array($role, ['Controller', 'Supervisor'], true)), 'nullable', 'digits:6'],
             'depot_id' => ['required', 'integer', 'exists:depots,id'],
+            'additional_depot_ids' => [Rule::prohibitedIf($role !== 'Staff'), 'sometimes', 'array'],
+            'additional_depot_ids.*' => ['integer', 'distinct', Rule::exists('depots', 'id')->where('is_active', true), Rule::notIn([(int) $this->input('depot_id')])],
             'designation_id' => ['required', 'integer', Rule::exists('designations', 'id')->where(fn ($query) => $query->where('is_active', true)->where('role_type', $role))],
             'reporting_to' => [
                 'nullable',

@@ -9,6 +9,12 @@ use Illuminate\Support\Facades\Schema;
 
 class DepotAccess
 {
+    public function includesAdditionalStaffDepots(): bool
+    {
+        return app()->bound('request') && request()->route() !== null
+            && ! request()->is('api/*') && Schema::hasTable('staff_additional_depots');
+    }
+
     public function ids(?User $user): ?array
     {
         if (! $user) {
@@ -35,6 +41,10 @@ class DepotAccess
             $profileId = DB::table($table)->where('user_id', $user->id)->value('depot_id');
             if ($profileId) {
                 $ids[] = (int) $profileId;
+            }
+            if ($role === 'Staff' && $this->includesAdditionalStaffDepots()) {
+                array_push($ids, ...DB::table('staff_additional_depots')
+                    ->where('user_id', $user->id)->pluck('depot_id')->map(fn ($id) => (int) $id)->all());
             }
             if (in_array($role, ['Driver', 'Controller', 'Supervisor'], true) && Schema::hasTable('depot_assignments')) {
                 $assigned = DB::table('depot_assignments')
@@ -67,7 +77,7 @@ class DepotAccess
         }
         $tables = [
             'driverProfile' => ['driver_profiles', 'driver'],
-            'staffProfile' => ['staff_profiles', null],
+            'staffProfile' => ['staff_profiles', 'staff'],
             'controllerProfile' => ['controller_profiles', 'controller'],
             'supervisorProfile' => ['supervisor_profiles', 'supervisor'],
             'housekeepingProfile' => ['housekeeping_profiles', null],
@@ -81,7 +91,7 @@ class DepotAccess
                 $users->orWhereExists(function ($owned) use ($table, $type, $ids): void {
                     $owned->selectRaw('1')->from($table)->whereColumn($table.'.user_id', 'users.id')
                         ->whereIn($table.'.depot_id', $ids);
-                    if ($type && Schema::hasTable('depot_assignments')) {
+                    if ($type && $type !== 'staff' && Schema::hasTable('depot_assignments')) {
                         $owned->whereNotExists(function ($active) use ($type): void {
                             $active->selectRaw('1')->from('depot_assignments')
                                 ->whereColumn('depot_assignments.assignable_id', 'users.id')
@@ -91,7 +101,14 @@ class DepotAccess
                         });
                     }
                 });
-                if ($type && Schema::hasTable('depot_assignments')) {
+                if ($type === 'staff' && $this->includesAdditionalStaffDepots()) {
+                    $users->orWhereExists(function ($assigned) use ($ids): void {
+                        $assigned->selectRaw('1')->from('staff_additional_depots')
+                            ->whereColumn('staff_additional_depots.user_id', 'users.id')
+                            ->whereIn('staff_additional_depots.depot_id', $ids);
+                    });
+                }
+                if ($type && $type !== 'staff' && Schema::hasTable('depot_assignments')) {
                     $users->orWhereExists(function ($active) use ($type, $ids): void {
                         $active->selectRaw('1')->from('depot_assignments')
                             ->whereColumn('depot_assignments.assignable_id', 'users.id')
