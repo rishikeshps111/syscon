@@ -10,6 +10,7 @@ use App\Models\TripSheet;
 use App\Models\TripSheetEntry;
 use App\Models\TripSheetEntryDor;
 use App\Models\User;
+use App\Services\TodayTripViews;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -125,25 +126,28 @@ class TripController extends Controller
     {
         $validated = $request->validate([
             'status' => ['nullable', 'string', 'in:' . implode(',', array_keys(TripSheet::STATUSES))],
+            'view' => ['nullable', 'string', 'in:yesterday_pending,delayed'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $depotId = $this->userDepotId($request);
-        $today = Carbon::today()->toDateString();
+        $now = Carbon::now();
+        $today = $now->toDateString();
+        $viewDate = ($validated['view'] ?? null) === 'yesterday_pending'
+            ? $now->copy()->subDay()->toDateString() : $today;
 
         if (! $depotId) {
             return TripResource::collection(TripSheetEntry::query()->whereRaw('1 = 0')->paginate($validated['per_page'] ?? 10))->additional([
                 'meta' => [
-                    'date' => Carbon::parse($today)->format('d M Y'),
+                    'date' => Carbon::parse($viewDate)->format('d M Y'),
                     'total_count' => 0,
                     'is_final_verified_false_count' => 0,
                 ],
             ]);
         }
 
-        $query = $this->depotTripQuery()
-            ->whereHas('sheet', fn(Builder $sheetQuery) => $sheetQuery->whereDate('date', $today));
+        $query = app(TodayTripViews::class)->apply($this->depotTripQuery(), $validated['view'] ?? null, $now);
 
         $totalCount = (clone $query)->count();
         $controllerUnverifiedCount = (clone $query)
@@ -176,7 +180,7 @@ class TripController extends Controller
 
         return TripResource::collection($records)->additional([
             'meta' => [
-                'date' => Carbon::parse($today)->format('d M Y'),
+                'date' => Carbon::parse($viewDate)->format('d M Y'),
                 'total_count' => $totalCount,
                 'is_final_verified_false_count' => $controllerUnverifiedCount,
             ],
@@ -266,21 +270,26 @@ class TripController extends Controller
 
     public function driverToday(Request $request)
     {
+        $validated = $request->validate([
+            'view' => ['nullable', 'string', 'in:yesterday_pending,delayed'],
+        ]);
         $driverProfileId = $request->user()->driverProfile?->id;
-        $today = Carbon::today()->toDateString();
+        $now = Carbon::now();
+        $today = $now->toDateString();
+        $viewDate = ($validated['view'] ?? null) === 'yesterday_pending'
+            ? $now->copy()->subDay()->toDateString() : $today;
 
         if (! $driverProfileId) {
             return TripResource::collection(collect())->additional([
                 'meta' => [
-                    'date' => Carbon::parse($today)->format('d M Y'),
+                    'date' => Carbon::parse($viewDate)->format('d M Y'),
                     'total_count' => 0,
                     'is_final_verified_false_count' => 0,
                 ],
             ]);
         }
 
-        $query = $this->driverTripQuery($driverProfileId)
-            ->whereHas('sheet', fn(Builder $sheetQuery) => $sheetQuery->whereDate('date', $today));
+        $query = app(TodayTripViews::class)->apply($this->driverTripQuery($driverProfileId), $validated['view'] ?? null, $now);
 
         $vehicleCode = trim((string) ($request->input('vehicle_code') ?? $request->input('vehical_code') ?? ''));
 
@@ -300,7 +309,7 @@ class TripController extends Controller
 
         return TripResource::collection($records)->additional([
             'meta' => [
-                'date' => Carbon::parse($today)->format('d M Y'),
+                'date' => Carbon::parse($viewDate)->format('d M Y'),
                 'total_count' => $totalCount,
                 'is_final_verified_false_count' => $controllerUnverifiedCount,
             ],
@@ -390,7 +399,7 @@ class TripController extends Controller
             'driverProfile.user',
             'vehicle',
             'sheet.trip.route.startPoint',
-            'sheet.trip.route.endPoint',
+            'sheet.trip.route.endPoint' => fn ($depot) => $depot->withoutGlobalScope('depot_access'),
             'sheet.trip.route.stops',
             'sheet.trip.depot',
         ]);
@@ -635,7 +644,7 @@ class TripController extends Controller
             'driverProfile.user',
             'vehicle',
             'sheet.trip.route.startPoint',
-            'sheet.trip.route.endPoint',
+            'sheet.trip.route.endPoint' => fn ($depot) => $depot->withoutGlobalScope('depot_access'),
             'sheet.trip.depot',
             'sheet.trip.fromDepot',
             'sheet.trip.toDepot',
@@ -691,7 +700,7 @@ class TripController extends Controller
                 'driverProfile.user',
                 'vehicle',
                 'sheet.trip.route.startPoint',
-                'sheet.trip.route.endPoint',
+                'sheet.trip.route.endPoint' => fn ($depot) => $depot->withoutGlobalScope('depot_access'),
                 'sheet.trip.route.stops',
                 'sheet.trip.depot',
             ]);
@@ -776,7 +785,7 @@ class TripController extends Controller
                 'driverProfile.user',
                 'vehicle',
                 'sheet.trip.route.startPoint',
-                'sheet.trip.route.endPoint',
+                'sheet.trip.route.endPoint' => fn ($depot) => $depot->withoutGlobalScope('depot_access'),
                 'sheet.trip.route.stops',
                 'sheet.trip.depot',
                 'rosters' => fn($rosterQuery) => $rosterQuery->where('driver_profile_id', $driverProfileId),

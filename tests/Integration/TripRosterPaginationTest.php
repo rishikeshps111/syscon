@@ -3,9 +3,11 @@
 namespace Tests\Integration;
 
 use App\Http\Middleware\TrackStaffUserLog;
-use App\Models\{Trip, TripSheet, TripSheetEntry, Vehicle};
+use App\Models\{AppNotification, ControllerProfile, Route as RouteModel, SupervisorProfile, Trip, TripSheet, TripSheetEntry, User, Vehicle};
+use App\Jobs\DeliverAppNotification;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Queue;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\TripAssignmentTestCase;
 
@@ -20,6 +22,24 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
             $table->id();
             $table->string('name');
         });
+        Schema::create('routes', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('district_id')->nullable();
+            $table->string('route_name');
+            $table->string('route_code')->nullable();
+            $table->unsignedBigInteger('start_point_id');
+            $table->unsignedBigInteger('end_point_id');
+            $table->string('status');
+            $table->timestamps();
+        });
+        Schema::create('route_stops', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('route_id');
+            $table->unsignedBigInteger('location_id')->nullable();
+            $table->string('name')->nullable();
+            $table->integer('position');
+            $table->timestamps();
+        });
         Schema::create('trip_sheet_entry_stop_times', function (Blueprint $table) {
             $table->id();
             $table->foreignId('trip_sheet_entry_id');
@@ -28,13 +48,42 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
         Schema::table('trips', function (Blueprint $table) {
             $table->string('code')->nullable();
             $table->unsignedBigInteger('vehicle_classification_id')->nullable();
+            $table->unsignedBigInteger('route_id')->nullable();
+        });
+        Schema::create('trip_sheet_entry_dors', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('trip_sheet_entry_id');
         });
         Schema::table('trip_sheet_entries', function (Blueprint $table) {
             $table->string('code')->nullable();
             $table->string('service_code')->nullable();
             $table->integer('trip_order_sequence_no')->nullable();
+            $table->time('departure_time')->nullable();
         });
         Schema::table('vehicles', fn (Blueprint $table) => $table->unsignedBigInteger('vehicle_classification_id')->nullable());
+        Schema::create('controller_profiles', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('depot_id');
+            $table->timestamps();
+        });
+        Schema::create('app_notifications', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('notification_batch_id')->nullable();
+            $table->string('type');
+            $table->string('title');
+            $table->text('body');
+            $table->string('priority');
+            $table->text('payload')->nullable();
+            $table->string('dedupe_key')->unique();
+            $table->string('status')->default('pending');
+            $table->integer('attempts')->default(0);
+            $table->text('error')->nullable();
+            $table->timestamp('sent_at')->nullable();
+            $table->timestamp('read_at')->nullable();
+            $table->timestamps();
+        });
     }
 
     protected function setUp(): void
@@ -76,6 +125,146 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
             ->assertJsonPath('meta.total_count', 3);
         $this->getJson($url.'?search=missing')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($url.'?search=%20%20')->assertOk()->assertJsonCount(3, 'data');
+    }
+
+    public function test_today_views_show_yesterday_unfinished_and_only_today_overdue_unstarted_trips(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-09 12:00:00'));
+        $yesterday = $this->entryOn('2026-09-08', 1, 'ES10');
+        $yesterday->update(['status' => 'initial_verification_completed']);
+        $completed = $this->entryOn('2026-09-08', 2, 'ES11');
+        $completed->update(['status' => 'verification_completed']);
+        $cancelled = $this->entryOn('2026-09-08', 3, 'ES12');
+        $cancelled->update(['status' => 'cancelled']);
+        $late = $this->entryOn('2026-09-09', 4, 'ES20');
+        $late->update(['departure_time' => '09:59:00']);
+        $boundary = $this->entryOn('2026-09-09', 5, 'ES21');
+        $boundary->update(['departure_time' => '10:00:00']);
+        $started = $this->entryOn('2026-09-09', 6, 'ES22');
+        $started->update(['departure_time' => '08:00:00', 'actual_start_time' => '08:30:00']);
+        $late->rosters()->attach($this->roster);
+        $yesterday->rosters()->attach($this->roster);
+
+        $this->getJson('/api/v1/trips/today')->assertOk()->assertJsonCount(3, 'data');
+        $this->getJson('/api/v1/trips/today?view=yesterday_pending')->assertOk()
+            ->assertJsonCount(2, 'data')->assertJsonPath('meta.total_count', 2)
+            ->assertJsonPath('meta.date', '08 Sep 2026');
+        $this->getJson('/api/v1/trips/today?view=delayed')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $late->id)
+            ->assertJsonPath('meta.total_count', 1);
+        \Laravel\Sanctum\Sanctum::actingAs($this->oldDriver->user);
+        $this->getJson('/api/v1/driver/trips/today?view=yesterday_pending')->assertOk()
+            ->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/driver/trips/today?view=delayed')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $late->id);
+        $this->getJson('/api/v1/trips/today?view=invalid')->assertUnprocessable()->assertJsonValidationErrors('view');
+
+        \Laravel\Sanctum\Sanctum::actingAs($this->supervisor);
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-10 00:05:00'));
+        $newToday = $this->entryOn('2026-09-10', 7, 'ES30');
+        $this->getJson('/api/v1/trips/today')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $newToday->id);
+        $this->getJson('/api/v1/trips/today?view=yesterday_pending')->assertOk()
+            ->assertJsonCount(3, 'data');
+        $this->getJson('/api/v1/trips/today?view=delayed')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_trip_api_shows_destination_depot_outside_users_depot(): void
+    {
+        \Illuminate\Support\Facades\DB::table('depots')->insert([
+            ['id' => 1, 'name' => 'Origin Depot'],
+            ['id' => 2, 'name' => 'Destination Depot'],
+        ]);
+        $route = RouteModel::create([
+            'district_id' => 1,
+            'route_name' => 'Origin to Destination',
+            'start_point_id' => 1,
+            'end_point_id' => 2,
+        ]);
+        $this->trip->update(['route_id' => $route->id]);
+        $otherTrip = Trip::create([
+            'depot_id' => 2, 'from_depot_id' => 2, 'to_depot_id' => 1,
+            'trip_side' => 'both', 'is_active' => true, 'route_id' => $route->id,
+        ]);
+        $otherSheet = TripSheet::create(['trip_id' => $otherTrip->id, 'date' => '2026-09-08', 'status' => 'pending']);
+        $inaccessible = TripSheetEntry::create(['trip_sheet_id' => $otherSheet->id, 'status' => 'pending']);
+
+        $this->getJson('/api/v1/trips/today')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.ending_point', 'Destination Depot');
+        $this->getJson('/api/v1/trips/'.$this->entry->id)->assertOk()
+            ->assertJsonPath('data.ending_point', 'Destination Depot');
+        $this->getJson('/api/v1/trips/'.$inaccessible->id)->assertNotFound();
+
+        \Laravel\Sanctum\Sanctum::actingAs($this->oldDriver->user);
+        $this->getJson('/api/v1/driver/trips/today')->assertOk()
+            ->assertJsonPath('data.0.ending_point', 'Destination Depot');
+        $this->getJson('/api/v1/driver/trips/'.$this->entry->id)->assertOk()
+            ->assertJsonPath('data.ending_point', 'Destination Depot');
+        $this->getJson('/api/v1/driver/trips/'.$inaccessible->id)->assertNotFound();
+    }
+
+    public function test_delay_push_targets_departure_depot_once_and_only_during_trip_date(): void
+    {
+        Queue::fake();
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-09 12:15:00'));
+        $late = $this->entryOn('2026-09-09', 1, 'ES20');
+        $late->update(['departure_time' => '10:00:00']);
+        $onTime = $this->entryOn('2026-09-09', 2, 'ES21');
+        $onTime->update(['departure_time' => '10:15:00']);
+        $started = $this->entryOn('2026-09-09', 3, 'ES22');
+        $started->update(['departure_time' => '09:00:00', 'actual_start_time' => '09:30:00']);
+        $otherDepot = User::factory()->create(['is_active' => true]);
+        $otherDepot->assignRole('Supervisor');
+        SupervisorProfile::create(['user_id' => $otherDepot->id, 'depot_id' => 2]);
+        $controller = User::factory()->create(['is_active' => true]);
+        $controller->assignRole('Controller');
+        ControllerProfile::create(['user_id' => $controller->id, 'depot_id' => 1]);
+
+        $this->artisan('trips:notify-delayed')->assertSuccessful();
+        $this->assertEqualsCanonicalizing([$this->supervisor->id, $controller->id],
+            AppNotification::query()->pluck('user_id')->all());
+        $this->assertSame([$late->id], AppNotification::query()->get()->pluck('payload.trip_sheet_entry_id')->unique()->all());
+        Queue::assertPushed(DeliverAppNotification::class, 2);
+
+        $this->artisan('trips:notify-delayed')->assertSuccessful();
+        $this->assertSame(2, AppNotification::count());
+        Queue::assertPushed(DeliverAppNotification::class, 2);
+
+        $late->update(['actual_start_time' => '12:20:00']);
+        $firstNotification = AppNotification::query()->first();
+        (new DeliverAppNotification($firstNotification->id))->handle(app(\App\Services\FirebaseMessaging::class));
+        $this->assertSame('skipped', $firstNotification->fresh()->status);
+        $late->update(['actual_start_time' => null]);
+
+        $overnight = $this->entryOn('2026-09-09', 4, 'ES23');
+        $overnight->update(['departure_time' => '23:00:00']);
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-10 01:30:00'));
+        $secondNotification = AppNotification::query()->whereKeyNot($firstNotification->id)->sole();
+        (new DeliverAppNotification($secondNotification->id))->handle(app(\App\Services\FirebaseMessaging::class));
+        $this->assertSame('skipped', $secondNotification->fresh()->status);
+        $this->artisan('trips:notify-delayed')->assertSuccessful();
+        $this->assertSame(2, AppNotification::count());
+    }
+
+    public function test_system_route_runs_delay_check_and_keeps_notifications_deduplicated(): void
+    {
+        Queue::fake();
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-09 12:15:00'));
+        $late = $this->entryOn('2026-09-09', 1, 'ES20');
+        $late->update(['departure_time' => '10:00:00']);
+
+        $url = route('system.trip-delay-notifications');
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('exit_code', 0)
+            ->assertJsonStructure(['message', 'output']);
+        $this->assertSame(1, AppNotification::count());
+        Queue::assertPushed(DeliverAppNotification::class, 1);
+
+        $this->getJson($url)->assertOk()->assertJsonPath('success', true);
+        $this->assertSame(1, AppNotification::count());
+        Queue::assertPushed(DeliverAppNotification::class, 1);
     }
 
     public function test_today_trips_paginates_in_existing_order_and_keeps_day_counts(): void

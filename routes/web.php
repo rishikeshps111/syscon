@@ -892,4 +892,18 @@ Route::get('system/driver-license-expiry-alerts', function () {
     ], $successful ? 200 : 422);
 })->name('system.driver-license-expiry-alerts');
 
+Route::get('system/trip-delay-notifications', function () {
+    $exitCode = Artisan::call('trips:notify-delayed');
+    $successful = $exitCode === 0;
+
+    return response()->json([
+        'success' => $successful,
+        'message' => $successful
+            ? 'Delayed trip notifications command executed successfully.'
+            : 'Delayed trip notifications command failed. Check the command output.',
+        'exit_code' => $exitCode,
+        'output' => Artisan::output(),
+    ], $successful ? 200 : 422);
+})->name('system.trip-delay-notifications');
+
 require __DIR__.'/auth.php';

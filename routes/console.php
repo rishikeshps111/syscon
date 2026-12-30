@@ -33,3 +33,6 @@ Schedule::command('drivers:today-trip-notifications')
 Schedule::command('notifications:retry-failed')
     ->hourly()
     ->withoutOverlapping();
+Schedule::command('trips:notify-delayed')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping();

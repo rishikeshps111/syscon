@@ -4,6 +4,9 @@ namespace App\Jobs;
 
 use App\Models\AppNotification;
 use App\Services\FirebaseMessaging;
+use App\Services\TodayTripViews;
+use App\Models\TripSheetEntry;
+use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -23,6 +26,13 @@ class DeliverAppNotification implements ShouldQueue
     {
         $notification = AppNotification::find($this->notificationId);
         if (! $notification || $notification->status === 'sent') return;
+
+        if ($notification->type === 'trip_delayed'
+            && ! app(TodayTripViews::class)->apply(TripSheetEntry::query(), 'delayed', Carbon::now())
+                ->whereKey(data_get($notification->payload, 'trip_sheet_entry_id'))->exists()) {
+            $notification->update(['status' => 'skipped', 'error' => 'Trip is no longer delayed today.']);
+            return;
+        }
 
         $user = \App\Models\User::find($notification->user_id);
         if (! $user?->is_active) {
