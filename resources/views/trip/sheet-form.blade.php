@@ -178,6 +178,9 @@
 
                     <div class="col-lg-3 o-f-inp mb-3">
                         <label for="roundNo">Round <span class="text-danger">*</span></label>
+                        @if($entry?->roundServiceCodes()->exists())
+                        <input type="text" class="form-control shadow-none" value="All rounds" disabled>
+                        @else
                         <select id="roundNo" name="round_no" class="form-select shadow-none sheet-select" required>
                             @foreach($roundOptions as $round)
                                 <option value="{{ $round }}" @selected((int) old('round_no', $entry?->round_no ?? 1) === $round)>
@@ -185,6 +188,7 @@
                                 </option>
                             @endforeach
                         </select>
+                        @endif
                         @error('round_no') <div class="text-danger mt-1">{{ $message }}</div> @enderror
                     </div>
 

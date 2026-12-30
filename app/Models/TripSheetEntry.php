@@ -130,6 +130,11 @@ class TripSheetEntry extends Model
         return $this->hasMany(TripSheetEntryStopTime::class)->orderBy('sequence_no');
     }
 
+    public function roundServiceCodes(): HasMany
+    {
+        return $this->hasMany(TripSheetEntryRoundServiceCode::class)->orderBy('round_no');
+    }
+
     public function getRosterAttribute(): ?Roster
     {
         if ($this->relationLoaded('rosters')) {

@@ -364,7 +364,7 @@ class TripController extends Controller implements HasMiddleware
                 ->addColumn('trip_date', fn ($entry) => $entry->sheet?->date?->format('d M Y') ?: '-')
                 ->editColumn('code', fn ($entry) => $entry->code ?: '-')
                 ->editColumn('status', fn ($entry) => $this->sheetStatusBadge($entry->status))
-                ->editColumn('service_code', fn ($entry) => $entry->service_code ?: '-')
+                ->editColumn('service_code', fn ($entry) => $this->sheetEntryServiceCodes($entry))
                 ->editColumn('round_no', fn ($entry) => $entry->round_no ?: '-')
                 ->editColumn('trip_nature', fn ($entry) => $entry->trip_nature ?: '-')
                 ->editColumn('schedule_km', fn ($entry) => $entry->schedule_km !== null ? $entry->schedule_km : '-')
@@ -851,6 +851,14 @@ class TripController extends Controller implements HasMiddleware
                             'scheduled_time' => $stopTime['time'],
                         ])->all()
                     );
+                    if (isset($row['round_service_codes'])) {
+                        $entry->roundServiceCodes()->createMany(
+                            collect($row['round_service_codes'])->map(fn (string $code, int $roundNo) => [
+                                'round_no' => $roundNo + 1,
+                                'service_code' => $code,
+                            ])->all()
+                        );
+                    }
                 }
             }
         });
@@ -862,16 +870,19 @@ class TripController extends Controller implements HasMiddleware
                 'from_date' => $trip->from_date->format('d M Y'),
                 'to_date' => $trip->to_date->format('d M Y'),
                 'date_count' => $dateCount,
-                'service_count' => max(1, (int) $trip->total_trips),
+                'service_count' => collect($rows)->flatMap(fn (array $row) => $row['round_service_codes'] ?? [$row['service_code']])->unique()->count(),
                 'rounds_per_service' => max(1, (int) $trip->rounds_per_trip),
                 'entries_per_date' => $entriesPerDate,
                 'total_entries' => $entryCount,
             ]);
     }
 
-    public function sampleSheetExcel(Trip $trip)
+    public function sampleSheetExcel(Request $request, Trip $trip)
     {
-        $spreadsheet = $this->configuredTripSheetTemplate($trip);
+        $validated = $request->validate([
+            'service_code_row_count' => ['nullable', 'integer', 'min:1', 'max:'.max(1, (int) $trip->rounds_per_trip)],
+        ]);
+        $spreadsheet = $this->configuredTripSheetTemplate($trip, (int) ($validated['service_code_row_count'] ?? 1));
 
         return response()->streamDownload(
             fn () => (new Xlsx($spreadsheet))->save('php://output'),
@@ -896,7 +907,10 @@ class TripController extends Controller implements HasMiddleware
             'vehicle_id' => ['nullable', 'integer', 'exists:vehicles,id'],
             'trip_order_sequence_no' => ['nullable', 'integer', 'min:0'],
             'service_code' => ['required', 'string', 'max:255'],
-            'round_no' => ['required', 'integer', Rule::in(range(1, max(1, (int) $trip->rounds_per_trip)))],
+            'round_no' => [Rule::requiredIf(! ($request->filled('entry_id') && TripSheetEntry::whereKey($request->input('entry_id'))
+                ->whereHas('sheet', fn ($query) => $query->where('trip_id', $trip->id))
+                ->whereHas('roundServiceCodes')->exists())), 'nullable', 'integer',
+                Rule::in(range(1, max(1, (int) $trip->rounds_per_trip)))],
             'trip_nature' => ['required', 'string', 'max:255'],
             'schedule_km' => ['required', 'numeric', 'min:0'],
             'stop_times' => ['required', 'array', 'min:2'],
@@ -956,6 +970,10 @@ class TripController extends Controller implements HasMiddleware
             if ($entry) {
                 $oldSheet = $entry->sheet;
                 $entry->update(['trip_sheet_id' => $sheet->id] + $payload);
+                if ($entry->roundServiceCodes()->exists()) {
+                    $entry->roundServiceCodes()->where('round_no', 1)
+                        ->update(['service_code' => $entry->service_code]);
+                }
 
                 if ($oldSheet && $oldSheet->id !== $sheet->id && $oldSheet->entries()->count() === 0) {
                     $oldSheet->delete();
@@ -1193,7 +1211,7 @@ class TripController extends Controller implements HasMiddleware
     private function sheetEntriesQuery(Trip $trip)
     {
         $query = TripSheetEntry::query()
-            ->with(['sheet.trip.assignments.driverProfile.user', 'sheet.trip.assignments.vehicle', 'driverProfile.user', 'vehicle', 'dor'])
+            ->with(['sheet.trip.assignments.driverProfile.user', 'sheet.trip.assignments.vehicle', 'driverProfile.user', 'vehicle', 'dor', 'roundServiceCodes'])
             ->join('trip_sheets', 'trip_sheet_entries.trip_sheet_id', '=', 'trip_sheets.id')
             ->where('trip_sheets.trip_id', $trip->id)
             ->select('trip_sheet_entries.*');
@@ -1203,7 +1221,11 @@ class TripController extends Controller implements HasMiddleware
         }
 
         if (request()->filled('ser_search')) {
-            $query->where('trip_sheet_entries.service_code', 'like', '%'.trim((string) request('ser_search')).'%');
+            $search = '%'.trim((string) request('ser_search')).'%';
+            $query->where(function ($query) use ($search): void {
+                $query->where('trip_sheet_entries.service_code', 'like', $search)
+                    ->orWhereHas('roundServiceCodes', fn ($codes) => $codes->where('service_code', 'like', $search));
+            });
         }
 
         if (request()->filled('entry_status')) {
@@ -1229,6 +1251,13 @@ class TripController extends Controller implements HasMiddleware
         }
 
         return $query->orderByDesc('trip_sheet_entries.id');
+    }
+
+    private function sheetEntryServiceCodes(TripSheetEntry $entry): string
+    {
+        return $entry->roundServiceCodes->isNotEmpty()
+            ? $entry->roundServiceCodes->pluck('service_code')->implode(', ')
+            : ($entry->service_code ?: '-');
     }
 
     private function sheetEntryActionButtons(Trip $trip, TripSheetEntry $entry): string
@@ -2031,7 +2060,8 @@ class TripController extends Controller implements HasMiddleware
             'statuses' => TripSheet::STATUSES,
             'verifiers' => $this->verifierNames($trip),
             'roundOptions' => range(1, max(1, (int) $trip->rounds_per_trip)),
-            'entryScheduleKm' => $this->tripSheetEntryScheduleKm($trip),
+            'entryScheduleKm' => $entry?->roundServiceCodes()->exists()
+                ? (float) $trip->schedule_km : $this->tripSheetEntryScheduleKm($trip),
             'stopTimes' => $stopTimes,
         ];
     }
@@ -2046,7 +2076,7 @@ class TripController extends Controller implements HasMiddleware
         return $time ? substr($time, 0, 5) : '';
     }
 
-    private function configuredTripSheetTemplate(Trip $trip): Spreadsheet
+    private function configuredTripSheetTemplate(Trip $trip, int $serviceCodeRowCount = 1): Spreadsheet
     {
         $trip->loadMissing([
             'tripNature',
@@ -2070,7 +2100,8 @@ class TripController extends Controller implements HasMiddleware
 
         for ($index = 1; $index <= $totalTrips; $index++) {
             $column = Coordinate::stringFromColumnIndex($index + 1);
-            $sheet->setCellValueExplicit("{$column}5", app(\App\Services\TripServiceCodes::class)->format($trip, $index), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $number = $index;
+            $sheet->setCellValueExplicit("{$column}5", app(\App\Services\TripServiceCodes::class)->format($trip, $number), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
             $sheet->setCellValue("{$column}6", $trip->tripNature?->title ?: '');
             $sheet->setCellValue("{$column}7", $entryScheduleKm);
         }
@@ -2085,7 +2116,22 @@ class TripController extends Controller implements HasMiddleware
             $sheet->getStyle("B{$excelRow}:{$lastColumn}{$excelRow}")->getNumberFormat()->setFormatCode('hh:mm');
         }
 
-        $lastRow = 7 + count($configuredRows);
+        for ($roundNo = $serviceCodeRowCount; $roundNo >= 2; $roundNo--) {
+            $offset = collect($configuredRows)->search(fn (array $row) => $row['round_no'] === $roundNo);
+            $excelRow = 8 + $offset;
+            $sheet->insertNewRowBefore($excelRow);
+            $sheet->setCellValue("A{$excelRow}", 'SER');
+            for ($index = 1; $index <= $totalTrips; $index++) {
+                $column = Coordinate::stringFromColumnIndex($index + 1);
+                $number = ($roundNo - 1) * $totalTrips + $index;
+                $sheet->setCellValueExplicit("{$column}{$excelRow}", app(\App\Services\TripServiceCodes::class)->format($trip, $number), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            }
+            $sheet->getStyle("A{$excelRow}:{$lastColumn}{$excelRow}")->getFill()
+                ->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFFFF00');
+            $sheet->getStyle("A{$excelRow}:{$lastColumn}{$excelRow}")->getNumberFormat()->setFormatCode('@');
+        }
+
+        $lastRow = 7 + count($configuredRows) + $serviceCodeRowCount - 1;
         $sheet->getStyle("A1:{$lastColumn}{$lastRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
         $sheet->getStyle("A1:{$lastColumn}2")->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle("A1:{$lastColumn}7")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
@@ -2180,6 +2226,40 @@ class TripController extends Controller implements HasMiddleware
         $errors = [];
         $result = [];
         $entryScheduleKm = $this->tripSheetEntryScheduleKm($trip);
+        $rounds = max(1, (int) $trip->rounds_per_trip);
+        $extraSerRows = 0;
+        while (strtoupper(trim((string) $sheet->getCell('A'.(6 + $extraSerRows))->getValue())) === 'SER') {
+            $extraSerRows++;
+            if ($extraSerRows > $rounds - 1) {
+                $errors[] = 'The sheet has more optional SER rows than configured rounds.';
+                break;
+            }
+        }
+        $natureRow = 6 + $extraSerRows;
+        $kilometresRow = 7 + $extraSerRows;
+        $firstTimeRow = 8 + $extraSerRows;
+        if (strtoupper(trim((string) $sheet->getCell("A{$natureRow}")->getValue())) !== 'NAT'
+            || strtoupper(trim((string) $sheet->getCell("A{$kilometresRow}")->getValue())) !== 'KMS') {
+            $errors[] = 'Optional SER rows must be directly below the main SER row and before NAT and KMS.';
+        }
+        $codeRows = [];
+        for ($roundNo = 2; $roundNo <= $extraSerRows + 1; $roundNo++) {
+            $codeRows[$roundNo] = 4 + $roundNo;
+        }
+        $timeRows = [];
+        $excelRow = $firstTimeRow;
+        $previousRound = 1;
+        foreach ($expectedRows as $offset => $configuration) {
+            $roundNo = (int) $configuration['round_no'];
+            if ($roundNo !== $previousRound && strtoupper(trim((string) $sheet->getCell("A{$excelRow}")->getValue())) === 'SER') {
+                if (isset($codeRows[$roundNo])) {
+                    $errors[] = "Round {$roundNo} has more than one SER row.";
+                }
+                $codeRows[$roundNo] = $excelRow++;
+            }
+            $timeRows[$offset] = $excelRow++;
+            $previousRound = $roundNo;
+        }
 
         if (trim((string) $sheet->getCell('A1')->getValue()) !== $this->configuredTripSheetTitle($trip)) {
             $errors[] = 'The trip title does not match this trip configuration.';
@@ -2191,18 +2271,30 @@ class TripController extends Controller implements HasMiddleware
         for ($tripIndex = 1; $tripIndex <= $totalTrips; $tripIndex++) {
             $column = Coordinate::stringFromColumnIndex($tripIndex + 1);
             $serviceCode = trim((string) $sheet->getCell("{$column}5")->getValue());
+            $roundCodes = [$serviceCode];
+            $hasExtraCode = false;
+            for ($roundNo = 2; $roundNo <= $rounds; $roundNo++) {
+                $cell = "{$column}".($codeRows[$roundNo] ?? '');
+                $extraCode = isset($codeRows[$roundNo])
+                    ? trim((string) $sheet->getCell($cell)->getValue()) : '';
+                if (mb_strlen($extraCode) > 255) {
+                    $errors[] = "{$cell} must contain a service code of at most 255 characters.";
+                }
+                $hasExtraCode = $hasExtraCode || $extraCode !== '';
+                $roundCodes[] = $extraCode !== '' ? $extraCode : $serviceCode;
+            }
             if ((int) $sheet->getCell("{$column}4")->getValue() !== $tripIndex) {
                 $errors[] = "{$column}4 must contain serial number {$tripIndex}.";
             }
             if ($serviceCode === '' || mb_strlen($serviceCode) > 255) {
                 $errors[] = "{$column}5 must contain a service code of at most 255 characters.";
             }
-            if (trim((string) $sheet->getCell("{$column}6")->getValue()) !== (string) ($trip->tripNature?->title ?: '')) {
-                $errors[] = "{$column}6 must contain the configured trip nature.";
+            if (trim((string) $sheet->getCell("{$column}{$natureRow}")->getValue()) !== (string) ($trip->tripNature?->title ?: '')) {
+                $errors[] = "{$column}{$natureRow} must contain the configured trip nature.";
             }
             $times = [];
             foreach ($expectedRows as $offset => $configuration) {
-                $excelRow = 8 + $offset;
+                $excelRow = $timeRows[$offset];
                 $cell = "{$column}{$excelRow}";
                 if ($tripIndex === 1 && trim((string) $sheet->getCell("A{$excelRow}")->getValue()) !== ($configuration['show_location'] ? $configuration['location'] : '')) {
                     $errors[] = "A{$excelRow} does not match the configured route locations.";
@@ -2214,10 +2306,25 @@ class TripController extends Controller implements HasMiddleware
                 $times[] = $configuration + ['time' => $time];
             }
 
+            if ($hasExtraCode) {
+                $result[] = [
+                    'sequence' => (($tripIndex - 1) * $rounds) + 1,
+                    'service_code' => $serviceCode,
+                    'round_service_codes' => $roundCodes,
+                    'round_no' => null,
+                    'trip_nature' => (string) ($trip->tripNature?->title ?: ''),
+                    'schedule_km' => (float) ($trip->schedule_km ?? 0),
+                    'departure_time' => $times[0]['time'] ?? null,
+                    'arrival_time' => $times[array_key_last($times)]['time'] ?? null,
+                    'stop_times' => $times,
+                ];
+                continue;
+            }
+
             foreach (collect($times)->groupBy('round_no') as $roundNo => $roundTimes) {
                 $roundTimes = $roundTimes->values();
                 $result[] = [
-                    'sequence' => (($tripIndex - 1) * max(1, (int) $trip->rounds_per_trip)) + (int) $roundNo,
+                    'sequence' => (($tripIndex - 1) * $rounds) + (int) $roundNo,
                     'service_code' => $serviceCode,
                     'round_no' => (int) $roundNo,
                     'trip_nature' => (string) ($trip->tripNature?->title ?: ''),
@@ -2551,9 +2658,12 @@ class TripController extends Controller implements HasMiddleware
             'vehicle_id' => ($data['vehicle_id'] ?? null) ?: $assignment?->vehicle_id,
             'trip_order_sequence_no' => $data['trip_order_sequence_no'] ?? null,
             'service_code' => $data['service_code'] ?? null,
-            'round_no' => $data['round_no'] ?? null,
+            'round_no' => ! empty($data['entry_id']) && TripSheetEntry::whereKey($data['entry_id'])
+                ->whereHas('roundServiceCodes')->exists() ? null : ($data['round_no'] ?? null),
             'trip_nature' => $trip->tripNature?->title,
-            'schedule_km' => $this->tripSheetEntryScheduleKm($trip),
+            'schedule_km' => ! empty($data['entry_id']) && TripSheetEntry::whereKey($data['entry_id'])
+                ->whereHas('roundServiceCodes')->exists()
+                ? (float) $trip->schedule_km : $this->tripSheetEntryScheduleKm($trip),
             'starting_km' => $data['starting_km'] ?? null,
             'ending_km' => $data['ending_km'] ?? null,
             'starting_electric_charge' => $data['starting_electric_charge'] ?? null,

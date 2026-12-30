@@ -91,6 +91,196 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         }
     }
 
+    public function test_optional_ser_row_combines_only_columns_with_an_extra_code(): void
+    {
+        $this->selectServicePrefix('ED');
+        $start = new Depot(['name' => 'Start', 'short_name' => 'ST']);
+        $end = new Depot(['name' => 'End', 'short_name' => 'EN']);
+        $route = new RouteModel;
+        $route->setRelation('startPoint', $start)->setRelation('endPoint', $end);
+        $route->setRelation('stops', collect());
+        $this->trip->setRelation('route', $route);
+        $this->trip->setRelation('tripNature', new TripNature(['title' => 'Express']));
+        $this->trip->forceFill(['title' => 'Test Route', 'total_trips' => 2, 'rounds_per_trip' => 2, 'schedule_km' => 40]);
+        $controller = new TripController;
+        $book = (new \ReflectionMethod($controller, 'configuredTripSheetTemplate'))->invoke($controller, $this->trip);
+        $sheet = $book->getActiveSheet();
+        $sheet->insertNewRowBefore(6);
+        $sheet->setCellValue('A6', 'SER');
+        $sheet->setCellValue('B6', 'ED10');
+        foreach (['B', 'C'] as $column) {
+            foreach (['08:00', '09:00', '09:15', '10:00', '10:30', '11:00', '11:15', '12:00'] as $offset => $time) {
+                $sheet->setCellValue($column.(9 + $offset), $time);
+            }
+        }
+        $file = tempnam(sys_get_temp_dir(), 'ser-template-');
+        try {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+            $rows = (new \ReflectionMethod($controller, 'readConfiguredTripSheet'))->invoke($controller, $this->trip, $file);
+            $this->assertCount(3, $rows);
+            $this->assertSame(['ED01', 'ED02', 'ED02'], array_column($rows, 'service_code'));
+            $this->assertSame(['ED01', 'ED10'], $rows[0]['round_service_codes']);
+            $this->assertSame(40.0, $rows[0]['schedule_km']);
+            $this->assertSame('08:00', $rows[0]['departure_time']);
+            $this->assertSame('12:00', $rows[0]['arrival_time']);
+            $this->assertCount(8, $rows[0]['stop_times']);
+            $this->assertSame([1, 3, 4], array_column($rows, 'sequence'));
+
+            $request = \Illuminate\Http\Request::create('/', 'POST', ['overwrite_confirmed' => '1'], [], [
+                'sheet_file' => new \Illuminate\Http\UploadedFile($file, 'trip-sheet.xlsx', null, null, true),
+            ]);
+            $controller->importSheet($request, $this->trip);
+            $saved = TripSheetEntry::whereHas('sheet', fn ($query) => $query->where('trip_id', $this->trip->id))
+                ->whereNotNull('trip_order_sequence_no')->orderBy('trip_order_sequence_no')->get();
+            $this->assertCount(3, $saved);
+            $this->assertSame(['ED01', 'ED10'], $saved[0]->roundServiceCodes->pluck('service_code')->all());
+            $this->assertSame(40.0, (float) $saved[0]->schedule_km);
+            $this->assertCount(8, $saved[0]->scheduleStopTimes);
+            $this->assertSame(0, $saved[1]->roundServiceCodes()->count());
+
+            $sheet->setCellValue('B6', '');
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+            $legacyRows = (new \ReflectionMethod($controller, 'readConfiguredTripSheet'))->invoke($controller, $this->trip, $file);
+            $this->assertSame(['ED01', 'ED01', 'ED02', 'ED02'], array_column($legacyRows, 'service_code'));
+
+            $sheet->insertNewRowBefore(7);
+            $sheet->setCellValue('A7', 'SER');
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+            try {
+                (new \ReflectionMethod($controller, 'readConfiguredTripSheet'))->invoke($controller, $this->trip, $file);
+                $this->fail('Import accepted more optional SER rows than configured rounds.');
+            } catch (ValidationException $exception) {
+                $this->assertStringContainsString('more optional SER rows', implode(' ', $exception->errors()['sheet_file']));
+            }
+        } finally {
+            $book->disconnectWorksheets();
+            unlink($file);
+        }
+    }
+
+    public function test_generated_round_boundary_ser_rows_import_with_editable_codes(): void
+    {
+        $this->selectServicePrefix('ED');
+        $start = new Depot(['name' => 'Start', 'short_name' => 'ST']);
+        $end = new Depot(['name' => 'End', 'short_name' => 'EN']);
+        $route = new RouteModel;
+        $route->setRelation('startPoint', $start)->setRelation('endPoint', $end);
+        $route->setRelation('stops', collect());
+        $this->trip->setRelation('route', $route);
+        $this->trip->setRelation('tripNature', new TripNature(['title' => 'Express']));
+        $this->trip->forceFill(['title' => 'Test Route', 'total_trips' => 2, 'rounds_per_trip' => 2, 'schedule_km' => 40]);
+        $controller = new TripController;
+        $book = (new \ReflectionMethod($controller, 'configuredTripSheetTemplate'))->invoke($controller, $this->trip, 2);
+        $sheet = $book->getActiveSheet();
+        $this->assertSame('SER', $sheet->getCell('A5')->getValue());
+        $this->assertSame('SER', $sheet->getCell('A12')->getValue());
+        $this->assertSame(['ED01', 'ED03', 'ED02', 'ED04'], [
+            $sheet->getCell('B5')->getValue(), $sheet->getCell('B12')->getValue(),
+            $sheet->getCell('C5')->getValue(), $sheet->getCell('C12')->getValue(),
+        ]);
+        $sheet->setCellValue('B12', 'ED10');
+        $sheet->setCellValue('C12', '');
+        foreach (['B', 'C'] as $column) {
+            foreach (['08:00', '09:00', '09:15', '10:00', '10:30', '11:00', '11:15', '12:00'] as $offset => $time) {
+                $row = $offset < 4 ? 8 + $offset : 9 + $offset;
+                $sheet->setCellValue("{$column}{$row}", $time);
+            }
+        }
+
+        $file = tempnam(sys_get_temp_dir(), 'ser-rounds-');
+        try {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+            $rows = (new \ReflectionMethod($controller, 'readConfiguredTripSheet'))->invoke($controller, $this->trip, $file);
+            $this->assertCount(3, $rows);
+            $this->assertSame(['ED01', 'ED10'], $rows[0]['round_service_codes']);
+            $this->assertSame(['ED02', 'ED02'], [$rows[1]['service_code'], $rows[2]['service_code']]);
+            $this->assertCount(8, $rows[0]['stop_times']);
+            $this->assertSame([1, 3, 4], array_column($rows, 'sequence'));
+
+            $sheet->setCellValue('A12', 'WRONG');
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+            try {
+                (new \ReflectionMethod($controller, 'readConfiguredTripSheet'))->invoke($controller, $this->trip, $file);
+                $this->fail('A misplaced SER row was accepted.');
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('sheet_file', $exception->errors());
+            }
+        } finally {
+            $book->disconnectWorksheets();
+            unlink($file);
+        }
+    }
+
+    public function test_sample_download_rejects_ser_row_counts_outside_configured_rounds(): void
+    {
+        $this->trip->forceFill(['rounds_per_trip' => 2]);
+        foreach ([0, 3] as $count) {
+            $request = \Illuminate\Http\Request::create('/', 'GET', ['service_code_row_count' => $count]);
+            try {
+                (new TripController)->sampleSheetExcel($request, $this->trip);
+                $this->fail("SER row count {$count} was accepted.");
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('service_code_row_count', $exception->errors());
+            }
+        }
+    }
+
+    public function test_three_round_template_places_ser_rows_before_each_requested_round(): void
+    {
+        $this->selectServicePrefix('ED');
+        $start = new Depot(['name' => 'Start', 'short_name' => 'ST']);
+        $end = new Depot(['name' => 'End', 'short_name' => 'EN']);
+        $route = new RouteModel;
+        $route->setRelation('startPoint', $start)->setRelation('endPoint', $end);
+        $route->setRelation('stops', collect());
+        $this->trip->setRelation('route', $route);
+        $this->trip->setRelation('tripNature', new TripNature(['title' => 'Express']));
+        $this->trip->forceFill(['title' => 'Test Route', 'total_trips' => 2, 'rounds_per_trip' => 3]);
+        $controller = new TripController;
+        $book = (new \ReflectionMethod($controller, 'configuredTripSheetTemplate'))->invoke($controller, $this->trip, 3);
+        try {
+            $sheet = $book->getActiveSheet();
+            $this->assertSame(['ED01', 'ED03', 'ED02', 'ED04', 'ED05', 'ED06'], [
+                $sheet->getCell('B5')->getValue(), $sheet->getCell('B12')->getValue(),
+                $sheet->getCell('C5')->getValue(), $sheet->getCell('C12')->getValue(),
+                $sheet->getCell('B17')->getValue(), $sheet->getCell('C17')->getValue(),
+            ]);
+            $this->assertSame('SER', $sheet->getCell('A17')->getValue());
+        } finally {
+            $book->disconnectWorksheets();
+        }
+    }
+
+    public function test_sheet_ser_column_and_filter_include_later_round_codes(): void
+    {
+        $this->entry->roundServiceCodes()->createMany([
+            ['round_no' => 2, 'service_code' => 'ED10'],
+            ['round_no' => 1, 'service_code' => 'ED01'],
+        ]);
+        $controller = new TripController;
+        $display = new \ReflectionMethod($controller, 'sheetEntryServiceCodes');
+        $query = new \ReflectionMethod($controller, 'sheetEntriesQuery');
+        $originalRequest = app('request');
+
+        try {
+            app()->instance('request', \Illuminate\Http\Request::create('/', 'GET', ['ser_search' => 'ED10']));
+            $matchingEntry = $query->invoke($controller, $this->trip)->sole();
+            $this->assertSame('ED01, ED10', $display->invoke($controller, $matchingEntry));
+            $this->assertTrue($matchingEntry->relationLoaded('roundServiceCodes'));
+
+            app()->instance('request', \Illuminate\Http\Request::create('/', 'GET', ['ser_search' => 'ED01']));
+            $this->assertSame($this->entry->id, $query->invoke($controller, $this->trip)->sole()->id);
+
+            app()->instance('request', \Illuminate\Http\Request::create('/', 'GET', ['ser_search' => 'ED99']));
+            $this->assertSame(0, $query->invoke($controller, $this->trip)->count());
+
+            $this->entry->roundServiceCodes()->delete();
+            $this->assertSame('ED01', $display->invoke($controller, $this->entry->fresh()));
+        } finally {
+            app()->instance('request', $originalRequest);
+        }
+    }
+
     public function test_ser_prefix_is_required_and_formatter_does_not_truncate_large_numbers(): void
     {
         $this->selectServicePrefix(' ES ');
@@ -218,6 +408,19 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         $this->assertSame(['updated' => 0, 'protected' => 0, 'unrecognized' => 1], $service->synchronize($this->trip, 'EX'));
     }
 
+    public function test_ser_synchronization_updates_optional_round_codes_with_the_main_code(): void
+    {
+        $this->selectServicePrefix('ES');
+        $this->entry->roundServiceCodes()->createMany([
+            ['round_no' => 1, 'service_code' => 'ED01'],
+            ['round_no' => 2, 'service_code' => 'ED10'],
+        ]);
+
+        $this->assertSame(1, app(TripServiceCodes::class)->synchronize($this->trip)['updated']);
+        $this->assertSame('ES01', $this->entry->fresh()->service_code);
+        $this->assertSame(['ES01', 'ES10'], $this->entry->roundServiceCodes->pluck('service_code')->all());
+    }
+
     public function test_ser_synchronization_skips_verified_actual_dor_sheet_and_roster_history(): void
     {
         $this->selectServicePrefix('ES');
@@ -254,6 +457,56 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
         $this->assertSame('ED03', $this->entry->fresh()->service_code);
         $this->assertNull($generated->driver_profile_id);
         $this->assertSame('unassigned', $generated->rosters()->sole()->status);
+    }
+
+    public function test_new_dates_copy_optional_round_codes_for_combined_duty(): void
+    {
+        $this->trip->update(['rounds_per_trip' => 2, 'schedule_km' => 40]);
+        $this->entry->update(['round_no' => null, 'schedule_km' => 40]);
+        $this->entry->roundServiceCodes()->createMany([
+            ['round_no' => 1, 'service_code' => 'ED01'],
+            ['round_no' => 2, 'service_code' => 'ED10'],
+        ]);
+
+        app(TripDateRescheduler::class)->update($this->trip, ['to_date' => '2026-11-15']);
+
+        $generated = TripSheetEntry::whereKeyNot($this->entry->id)->sole();
+        $this->assertNull($generated->round_no);
+        $this->assertSame('ED01', $generated->service_code);
+        $this->assertSame(['ED01', 'ED10'], $generated->roundServiceCodes->pluck('service_code')->all());
+        $this->assertSame(40.0, (float) $generated->schedule_km);
+    }
+
+    public function test_editing_combined_duty_keeps_later_round_codes_and_full_kilometres(): void
+    {
+        $this->trip->update(['rounds_per_trip' => 2, 'schedule_km' => 40]);
+        $this->entry->roundServiceCodes()->createMany([
+            ['round_no' => 1, 'service_code' => 'ED01'],
+            ['round_no' => 2, 'service_code' => 'ED10'],
+        ]);
+        $request = \Illuminate\Http\Request::create('/trips/'.$this->trip->id.'/sheet', 'POST', [
+            'entry_id' => $this->entry->id,
+            'date' => '2026-11-14',
+            'status' => 'pending',
+            'service_code' => 'ED11',
+            'departure_time' => '08:00',
+            'arrival_time' => '12:00',
+            'trip_nature' => 'Express',
+            'schedule_km' => 40,
+            'stop_times' => [
+                ['location_name' => 'Start', 'event' => 'departure', 'show_location' => true, 'scheduled_time' => '08:00'],
+                ['location_name' => 'End', 'event' => 'arrival', 'show_location' => true, 'scheduled_time' => '12:00'],
+            ],
+        ]);
+        $this->app->instance('request', $request);
+        $request->setUserResolver(fn () => $this->supervisor);
+        (new TripController)->storeSheet($request, $this->trip);
+
+        $saved = $this->entry->fresh();
+        $this->assertNull($saved->round_no);
+        $this->assertSame('ED11', $saved->service_code);
+        $this->assertSame(40.0, (float) $saved->schedule_km);
+        $this->assertSame(['ED11', 'ED10'], $saved->roundServiceCodes->pluck('service_code')->all());
     }
 
     public function test_generated_ser_derives_service_index_from_sequence_and_round_count_for_custom_source(): void
@@ -293,6 +546,8 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             $table->unsignedBigInteger('state_id')->nullable();
             $table->unsignedBigInteger('vehicle_classification_id')->nullable();
             $table->unsignedBigInteger('service_code_id')->nullable();
+            $table->unsignedInteger('rounds_per_trip')->nullable();
+            $table->decimal('schedule_km', 10, 2)->nullable();
         });
         Schema::create('service_codes', function (Blueprint $table) {
             $table->id();
@@ -300,6 +555,11 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             $table->string('title');
             $table->boolean('is_active')->default(true);
             $table->timestamps();
+        });
+        Schema::create('controller_profiles', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('depot_id');
         });
         Schema::table('trip_sheets', fn (Blueprint $table) => $table->string('code')->nullable());
         Schema::table('trip_sheet_entries', function (Blueprint $table) {
@@ -313,6 +573,18 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             $table->string('trip_nature')->nullable();
             $table->decimal('schedule_km', 10, 2)->nullable();
             $table->string('notes')->nullable();
+            $table->integer('starting_km')->nullable();
+            $table->integer('ending_km')->nullable();
+            $table->integer('starting_electric_charge')->nullable();
+            $table->integer('ending_electric_charge')->nullable();
+            $table->string('vehicle_condition')->nullable();
+            $table->boolean('energy_status')->default(false);
+            $table->boolean('accident_status')->default(false);
+            $table->string('accident_remarks')->nullable();
+            $table->boolean('vehicle_breakdown')->default(false);
+            $table->boolean('medical_emergency')->default(false);
+            $table->boolean('passenger_issue')->default(false);
+            $table->boolean('security_threat')->default(false);
             $table->unsignedBigInteger('initial_verification_by')->nullable();
             $table->timestamp('initial_verification_at')->nullable();
             $table->unsignedBigInteger('final_verification_by')->nullable();
@@ -342,6 +614,7 @@ class TripDateReschedulerTest extends TripAssignmentTestCase
             $table->time('scheduled_time');
             $table->timestamps();
         });
+        (require database_path('migrations/2026_12_29_000001_create_trip_sheet_entry_round_service_codes_table.php'))->up();
         Schema::create('trip_sheet_entry_dors', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('trip_sheet_entry_id');

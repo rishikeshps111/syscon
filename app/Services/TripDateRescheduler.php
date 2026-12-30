@@ -57,7 +57,8 @@ class TripDateRescheduler
 
         $sheets = $trip->sheets()->orderBy('date')->lockForUpdate()->get();
         $source = $sheets->last(fn ($s) => $s->entries()->exists());
-        $template = $source?->entries()->with('scheduleStopTimes')->orderBy('trip_order_sequence_no')->orderBy('id')->get();
+        $template = $source?->entries()->with(['scheduleStopTimes', 'roundServiceCodes'])
+            ->orderBy('trip_order_sequence_no')->orderBy('id')->get();
         $outside = $sheets->filter(fn ($s) => ! $s->date->betweenIncluded($trip->from_date, $trip->to_date));
         foreach ($outside as $sheet) $this->removeUnassignedSheet($trip, $sheet, $actorId);
 
@@ -86,6 +87,9 @@ class TripDateRescheduler
                     foreach ($sourceEntry->scheduleStopTimes as $stop) {
                         $entry->scheduleStopTimes()->create($stop->only(['location_id', 'route_stop_id', 'sequence_no',
                             'location_name', 'event', 'show_location', 'scheduled_time']));
+                    }
+                    foreach ($sourceEntry->roundServiceCodes as $roundCode) {
+                        $entry->roundServiceCodes()->create($roundCode->only(['round_no', 'service_code']));
                     }
                     $this->summary['generated']++;
                     $generatedIds[] = $entry->id;

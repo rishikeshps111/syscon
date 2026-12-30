@@ -9,6 +9,31 @@
         font-size:18px;
             color: #025187;
     }
+    .sample-excel-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 44px;
+        padding: 10px 20px;
+        border: 0;
+        border-radius: 8px;
+        background: #109896;
+        color: #fff;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.25;
+        cursor: pointer;
+        transition: background-color .2s ease, box-shadow .2s ease;
+    }
+    .sample-excel-btn:hover {
+        background: #087f7d;
+        box-shadow: 0 4px 12px rgba(16, 152, 150, .2);
+    }
+    .sample-excel-btn:focus-visible {
+        outline: 3px solid rgba(16, 152, 150, .35);
+        outline-offset: 3px;
+    }
 </style>
 <x-app-layout>
     <section class="section dashboard section-top-padding">
@@ -167,16 +192,19 @@
             <div class="col-lg-6 mb-3">
                 <div class="main-table-container h-100  font-para">
                     <h5>1. Download the configured workbook</h5>
-                    <p class="text-muted">
-                        Trip metadata, service codes based on the trip’s selected service code, nature, kilometres per round, and round locations are generated
-                        automatically.
-                        Edit the SER service-code cells for each trip if needed, then fill the time cells.
-                    </p>
-                    <div class="btns-group-container">
-                        <a href="{{ route('trips.sheet.sample-excel', $record->id) }}" class="exp-btn">
-                    Download Sample Excel
-                    </a>
-                    </div>
+                    <p class="text-muted">Choose how many rounds need their own SER row. The default workbook keeps the current single SER row. Additional rows appear immediately before their rounds with sequential codes that you may edit in Excel.</p>
+                    <form method="GET" action="{{ route('trips.sheet.sample-excel', $record->id) }}">
+                        <div class="o-f-inp mb-3">
+                            <label for="serviceCodeRowCount">Service code row count</label>
+                            <input type="number" id="serviceCodeRowCount" name="service_code_row_count"
+                                class="form-control shadow-none" min="1" max="{{ max(1, (int) $record->rounds_per_trip) }}"
+                                value="1" required>
+                        </div>
+                        <button type="submit" class="sample-excel-btn">
+                            <i class="fa-solid fa-file-excel" aria-hidden="true"></i>
+                            <span>Download Sample Excel</span>
+                        </button>
+                    </form>
                     
                 </div>
             </div>
@@ -184,7 +212,7 @@
             <div class="col-lg-6 mb-3">
                 <div class="main-table-container h-100 font-para ">
                     <h5>2. Fill times and import</h5>
-                    <p class="text-muted">You may edit the SER service-code cells. Keep the title, trip code, other metadata rows, columns, and route locations unchanged.</p>
+                    <p class="text-muted">You may edit the generated SER codes. Leave an additional SER cell blank to reuse the main code. A column with an additional code imports as one duty covering all rounds; columns without additional codes keep separate round entries. Keep the title, trip code, NAT, KMS, columns, and route locations unchanged.</p>
                     <form class="js-loading-form" method="POST" action="{{ route('trips.sheet.import', $record->id) }}"
                         enctype="multipart/form-data">
                         @csrf

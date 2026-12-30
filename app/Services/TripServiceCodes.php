@@ -63,7 +63,15 @@ class TripServiceCodes
                     $summary['protected']++;
                     continue;
                 }
-                if ($apply) $entry->update(['service_code' => $target]);
+                if ($apply) {
+                    $entry->update(['service_code' => $target]);
+                    foreach ($entry->roundServiceCodes as $roundCode) {
+                        $roundSuffix = $this->suffix($roundCode->service_code, [$prefix, $oldPrefix, 'ED']);
+                        if ($roundSuffix !== null) {
+                            $roundCode->update(['service_code' => $this->join($prefix, $roundSuffix)]);
+                        }
+                    }
+                }
                 $summary['updated']++;
             }
             return $summary;
