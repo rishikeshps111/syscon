@@ -3,11 +3,10 @@
 namespace Tests\Integration;
 
 use App\Http\Middleware\TrackStaffUserLog;
-use App\Models\{AppNotification, ControllerProfile, Route as RouteModel, SupervisorProfile, Trip, TripSheet, TripSheetEntry, User, Vehicle};
-use App\Jobs\DeliverAppNotification;
+use App\Models\{AppNotification, ControllerProfile, Route as RouteModel, SupervisorProfile, Trip, TripSheet, TripSheetEntry, User, UserDeviceToken, Vehicle};
+use App\Services\FirebaseMessaging;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Queue;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\TripAssignmentTestCase;
 
@@ -65,6 +64,13 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
             $table->id();
             $table->unsignedBigInteger('user_id');
             $table->unsignedBigInteger('depot_id');
+            $table->timestamps();
+        });
+        Schema::create('user_device_tokens', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->string('app_type');
+            $table->string('token');
             $table->timestamps();
         });
         Schema::create('app_notifications', function (Blueprint $table) {
@@ -204,67 +210,103 @@ class TripRosterPaginationTest extends TripAssignmentTestCase
         $this->getJson('/api/v1/driver/trips/'.$inaccessible->id)->assertNotFound();
     }
 
-    public function test_delay_push_targets_departure_depot_once_and_only_during_trip_date(): void
+    public function test_delay_push_sends_every_overdue_trip_to_its_depot_on_each_web_run(): void
     {
-        Queue::fake();
         $this->travelTo(\Carbon\Carbon::parse('2026-09-09 12:15:00'));
         $late = $this->entryOn('2026-09-09', 1, 'ES20');
         $late->update(['departure_time' => '10:00:00']);
-        $onTime = $this->entryOn('2026-09-09', 2, 'ES21');
-        $onTime->update(['departure_time' => '10:15:00']);
-        $started = $this->entryOn('2026-09-09', 3, 'ES22');
-        $started->update(['departure_time' => '09:00:00', 'actual_start_time' => '09:30:00']);
+        $veryLate = $this->entryOn('2026-09-09', 2, 'ES21');
+        $veryLate->update(['departure_time' => '05:00:00']);
+        $this->entryOn('2026-09-09', 3, 'ES22')->update(['departure_time' => '10:15:00']);
+        $this->entryOn('2026-09-09', 4, 'ES23')->update(['departure_time' => '09:00:00', 'actual_start_time' => '09:30:00']);
+        $this->entryOn('2026-09-09', 5, 'ES24')->update(['departure_time' => '08:00:00', 'status' => 'verification_completed']);
+        $this->entryOn('2026-09-09', 6, 'ES25')->update(['departure_time' => '08:00:00', 'status' => 'cancelled']);
+        $otherTrip = Trip::create(['depot_id' => 2, 'from_depot_id' => 2, 'to_depot_id' => 1,
+            'trip_side' => 'both', 'is_active' => true]);
+        $otherSheet = TripSheet::create(['trip_id' => $otherTrip->id, 'date' => '2026-09-09', 'status' => 'pending']);
+        $otherLate = TripSheetEntry::create(['trip_sheet_id' => $otherSheet->id, 'status' => 'pending',
+            'service_code' => 'ES30', 'departure_time' => '08:00:00']);
         $otherDepot = User::factory()->create(['is_active' => true]);
         $otherDepot->assignRole('Supervisor');
         SupervisorProfile::create(['user_id' => $otherDepot->id, 'depot_id' => 2]);
         $controller = User::factory()->create(['is_active' => true]);
         $controller->assignRole('Controller');
         ControllerProfile::create(['user_id' => $controller->id, 'depot_id' => 1]);
+        foreach ([$this->supervisor, $controller, $otherDepot] as $user) {
+            UserDeviceToken::create(['user_id' => $user->id, 'app_type' => 'operations', 'token' => 'token-'.$user->id]);
+        }
 
-        $this->artisan('trips:notify-delayed')->assertSuccessful();
-        $this->assertEqualsCanonicalizing([$this->supervisor->id, $controller->id],
-            AppNotification::query()->pluck('user_id')->all());
-        $this->assertSame([$late->id], AppNotification::query()->get()->pluck('payload.trip_sheet_entry_id')->unique()->all());
-        Queue::assertPushed(DeliverAppNotification::class, 2);
-
-        $this->artisan('trips:notify-delayed')->assertSuccessful();
-        $this->assertSame(2, AppNotification::count());
-        Queue::assertPushed(DeliverAppNotification::class, 2);
-
-        $late->update(['actual_start_time' => '12:20:00']);
-        $firstNotification = AppNotification::query()->first();
-        (new DeliverAppNotification($firstNotification->id))->handle(app(\App\Services\FirebaseMessaging::class));
-        $this->assertSame('skipped', $firstNotification->fresh()->status);
-        $late->update(['actual_start_time' => null]);
-
-        $overnight = $this->entryOn('2026-09-09', 4, 'ES23');
-        $overnight->update(['departure_time' => '23:00:00']);
-        $this->travelTo(\Carbon\Carbon::parse('2026-09-10 01:30:00'));
-        $secondNotification = AppNotification::query()->whereKeyNot($firstNotification->id)->sole();
-        (new DeliverAppNotification($secondNotification->id))->handle(app(\App\Services\FirebaseMessaging::class));
-        $this->assertSame('skipped', $secondNotification->fresh()->status);
-        $this->artisan('trips:notify-delayed')->assertSuccessful();
-        $this->assertSame(2, AppNotification::count());
-    }
-
-    public function test_system_route_runs_delay_check_and_keeps_notifications_deduplicated(): void
-    {
-        Queue::fake();
-        $this->travelTo(\Carbon\Carbon::parse('2026-09-09 12:15:00'));
-        $late = $this->entryOn('2026-09-09', 1, 'ES20');
-        $late->update(['departure_time' => '10:00:00']);
+        $calls = [];
+        $this->mock(FirebaseMessaging::class)->shouldReceive('send')
+            ->andReturnUsing(function ($token, $title, $body, $data, $appType) use (&$calls) {
+                $calls[] = ['token' => $token, 'trip_id' => $data['trip_sheet_entry_id'], 'app' => $appType];
+                return new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{"name":"projects/test/messages/accepted"}'));
+            });
 
         $url = route('system.trip-delay-notifications');
-        $this->getJson($url)->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('exit_code', 0)
-            ->assertJsonStructure(['message', 'output']);
-        $this->assertSame(1, AppNotification::count());
-        Queue::assertPushed(DeliverAppNotification::class, 1);
+        $response = $this->getJson($url.'?trace_user='.$controller->id)->assertOk()->assertJsonPath('success', true)
+            ->assertJsonPath('exit_code', 0);
+        $this->assertStringContainsString('3 delayed trips, 5 recipient-trip pairs, 5 accepted by Firebase, 0 failed', $response->json('output'));
+        $this->assertStringContainsString("User {$controller->id}: 2 matching trips, 1 operations-app tokens, 2 accepted by Firebase, 0 failed", $response->json('output'));
+        $this->assertStringContainsString("Trace user {$controller->id}, trip {$late->id}", $response->json('output'));
+        $this->assertStringContainsString('message ID projects/test/messages/accepted', $response->json('output'));
+        $this->assertStringNotContainsString('token-'.$controller->id, $response->json('output'));
+        $this->assertCount(5, $calls);
+        $this->assertEqualsCanonicalizing([$late->id, $veryLate->id], collect($calls)
+            ->where('token', 'token-'.$controller->id)->pluck('trip_id')->all());
+        $this->assertSame([$otherLate->id], collect($calls)->where('token', 'token-'.$otherDepot->id)->pluck('trip_id')->all());
+        $this->assertSame(['operations'], collect($calls)->pluck('app')->unique()->all());
 
-        $this->getJson($url)->assertOk()->assertJsonPath('success', true);
-        $this->assertSame(1, AppNotification::count());
-        Queue::assertPushed(DeliverAppNotification::class, 1);
+        $this->getJson($url)->assertOk()->assertJsonPath('exit_code', 0);
+        $this->assertCount(10, $calls);
+        $this->assertSame(0, AppNotification::count());
+
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-10 01:30:00'));
+        $this->getJson($url)->assertOk()->assertJsonPath('exit_code', 0);
+        $this->assertCount(10, $calls);
+    }
+
+    public function test_delay_push_reports_missing_tokens_and_firebase_failures(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-09 12:15:00'));
+        $this->entryOn('2026-09-09', 1, 'ES20')->update(['departure_time' => '10:00:00']);
+        $controller = User::factory()->create(['is_active' => true]);
+        $controller->assignRole('Controller');
+        ControllerProfile::create(['user_id' => $controller->id, 'depot_id' => 1]);
+        UserDeviceToken::create(['user_id' => $controller->id, 'app_type' => 'operations', 'token' => 'controller-token']);
+        $this->mock(FirebaseMessaging::class)->shouldReceive('send')->once()
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(503, [], '{}')));
+
+        $response = $this->getJson(route('system.trip-delay-notifications').'?trace_user='.$controller->id)->assertStatus(422)
+            ->assertJsonPath('success', false)->assertJsonPath('exit_code', 1);
+        $this->assertStringContainsString('no operations-app device token', $response->json('output'));
+        $this->assertStringContainsString('Firebase rejected the alert', $response->json('output'));
+        $this->assertStringContainsString("Trace user {$controller->id}", $response->json('output'));
+        $this->assertStringContainsString('FCM rejected; HTTP 503', $response->json('output'));
+        $this->assertStringContainsString('1 delayed trips, 2 recipient-trip pairs, 0 accepted by Firebase, 2 failed', $response->json('output'));
+        $this->getJson(route('system.trip-delay-notifications').'?trace_user=0')
+            ->assertUnprocessable()->assertJsonValidationErrors('trace_user');
+    }
+
+    public function test_delay_trace_reports_all_92_matches_and_counts_each_device_acceptance(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-09-09 12:15:00'));
+        for ($index = 1; $index <= 92; $index++) {
+            $this->entryOn('2026-09-09', $index, 'ES'.str_pad((string) $index, 2, '0', STR_PAD_LEFT))
+                ->update(['departure_time' => '08:00:00']);
+        }
+        foreach (['first', 'second'] as $token) {
+            UserDeviceToken::create(['user_id' => $this->supervisor->id, 'app_type' => 'operations', 'token' => $token]);
+        }
+        $this->mock(FirebaseMessaging::class)->shouldReceive('send')->times(184)
+            ->andReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], '{"name":"projects/test/messages/accepted"}')));
+
+        $response = $this->getJson(route('system.trip-delay-notifications').'?trace_user='.$this->supervisor->id)
+            ->assertOk()->assertJsonPath('exit_code', 0);
+        $output = $response->json('output');
+        $this->assertStringContainsString('92 delayed trips, 92 recipient-trip pairs, 184 accepted by Firebase, 0 failed', $output);
+        $this->assertStringContainsString("User {$this->supervisor->id}: 92 matching trips, 2 operations-app tokens, 184 accepted by Firebase, 0 failed", $output);
+        $this->assertSame(184, substr_count($output, "Trace user {$this->supervisor->id}, trip "));
     }
 
     public function test_today_trips_paginates_in_existing_order_and_keeps_day_counts(): void

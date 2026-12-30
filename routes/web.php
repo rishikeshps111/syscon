@@ -892,8 +892,11 @@ Route::get('system/driver-license-expiry-alerts', function () {
     ], $successful ? 200 : 422);
 })->name('system.driver-license-expiry-alerts');
 
-Route::get('system/trip-delay-notifications', function () {
-    $exitCode = Artisan::call('trips:notify-delayed');
+Route::get('system/trip-delay-notifications', function (\Illuminate\Http\Request $request) {
+    $validated = $request->validate(['trace_user' => ['nullable', 'integer', 'min:1']]);
+    $exitCode = Artisan::call('trips:notify-delayed', isset($validated['trace_user'])
+        ? ['--trace-user' => (string) $validated['trace_user']]
+        : []);
     $successful = $exitCode === 0;
 
     return response()->json([
