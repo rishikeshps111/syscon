@@ -83,11 +83,14 @@ class SalaryReportRegisterTest extends TestCase
 
     public function test_staff_payroll_download_apis_use_profile_depot_and_approved_payroll(): void
     {
-        Schema::table('users', fn (Blueprint $t) => $t->boolean('staff_api_enabled')->default(false));
+        Schema::table('users', function (Blueprint $table): void {
+            $table->boolean('staff_api_enabled')->default(false);
+            $table->string('staff_api_module', 20)->nullable();
+        });
         $staff = User::factory()->create(['name' => 'App Staff']);
         $staff->assignRole(Role::firstOrCreate(['name' => 'Staff', 'guard_name' => 'web']));
         DB::table('staff_profiles')->insert(['user_id' => $staff->id, 'depot_id' => 1]);
-        $staff->forceFill(['is_active' => true, 'staff_api_enabled' => true])->save();
+        $staff->forceFill(['is_active' => true, 'staff_api_enabled' => true, 'staff_api_module' => 'hr'])->save();
         $payroll = $this->payroll();
         DB::table('depots')->insert(['id' => 2, 'name' => 'Other Depot']);
         SalaryProcessing::create(['year' => 2026, 'month' => 10, 'depot_id' => 2, 'status' => 'Approved']);

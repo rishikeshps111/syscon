@@ -1,5 +1,10 @@
 <script>
     $(function () {
+        const staffApiModuleModal = document.getElementById('staffApiModuleModal');
+        const staffApiConfirmModal = document.getElementById('staffApiConfirmModal');
+        const staffApiPasscodeModal = document.getElementById('staffApiPasscodeModal');
+        let staffApiAction = null;
+        let staffApiConfirmation = null;
         $('#designationFilter, #depotFilter').select2({
             placeholder: '---Select---',
             allowClear: true,
@@ -119,63 +124,100 @@
             });
         });
 
+        function showStaffApiPasscode(passcode, title) {
+            $('#staffApiPasscodeTitle').text(title);
+            $('#generatedPasscode').val(passcode);
+            bootstrap.Modal.getOrCreateInstance(staffApiPasscodeModal).show();
+        }
+
+        $('#copyStaffApiPasscode').on('click', function () {
+            copyGeneratedPasscode($('#generatedPasscode').val());
+        });
+
+        $(document).on('click', '.staff-api-enable, .staff-api-edit-module', function (event) {
+            event.preventDefault();
+            const enabling = $(this).hasClass('staff-api-enable');
+            staffApiAction = { url: $(this).data('url'), enabling: enabling };
+            $('#staffApiModuleTitle').text(enabling ? 'Enable Application Login' : 'Edit Staff App Module');
+            $('#staffApiModuleSubmit').text(enabling ? 'Enable' : 'Save');
+            $('#staffApiModuleSelect').val($(this).data('module') || '').removeClass('is-invalid');
+            $('#staffApiModuleError').text('').addClass('d-none');
+            bootstrap.Modal.getOrCreateInstance(staffApiModuleModal).show();
+        });
+
+        $('#staffApiModuleForm').on('submit', function (event) {
+            event.preventDefault();
+            if (!this.reportValidity() || !staffApiAction) return;
+            const action = staffApiAction;
+            const submit = $('#staffApiModuleSubmit').prop('disabled', true);
+            $(staffApiModuleModal).find('[data-bs-dismiss="modal"]').prop('disabled', true);
+            $('#staffApiModuleError').text('').addClass('d-none');
+            $.ajax({
+                url: action.url,
+                type: action.enabling ? 'POST' : 'PATCH',
+                data: { _token: "{{ csrf_token() }}", staff_api_module: $('#staffApiModuleSelect').val() }
+            }).done(function (res) {
+                table.ajax.reload(null, false);
+                if (action.enabling) {
+                    $(staffApiModuleModal).one('hidden.bs.modal', function () {
+                        showStaffApiPasscode(res.passcode, 'Application Status Enabled');
+                    });
+                } else {
+                    showToast('success', res.message);
+                }
+                bootstrap.Modal.getOrCreateInstance(staffApiModuleModal).hide();
+            }).fail(function (xhr) {
+                $('#staffApiModuleSelect').addClass('is-invalid');
+                $('#staffApiModuleError').text(xhr.responseJSON?.errors?.staff_api_module?.[0]
+                    || xhr.responseJSON?.message || 'Unable to update Staff app module.').removeClass('d-none');
+            }).always(function () {
+                submit.prop('disabled', false);
+                $(staffApiModuleModal).find('[data-bs-dismiss="modal"]').prop('disabled', false);
+            });
+        });
+
+        function confirmStaffApiAction(url, title, message, buttonText, regenerating) {
+            staffApiConfirmation = { url: url, regenerating: regenerating };
+            $('#staffApiConfirmTitle').text(title);
+            $('#staffApiConfirmMessage').text(message);
+            $('#staffApiConfirmSubmit').text(buttonText);
+            bootstrap.Modal.getOrCreateInstance(staffApiConfirmModal).show();
+        }
+
         $(document).on('click', '.regenerate-passcode', function (event) {
             event.preventDefault();
-            const url = $(this).data('url');
-            Swal.fire({
-                title: 'Are you sure?', text: 'Do you really want to regenerate this passcode ? ', icon: 'warning',
-                showCancelButton: true, confirmButtonText: 'Yes, regenerate it', cancelButtonText: 'Cancel'
-            }).then(function (result) {
-                if (!result.isConfirmed) return;
-                $.post(url, { _token: "{{ csrf_token() }}" }).done(function (res) {
-                    table.ajax.reload(null, false);
-                    showPasscodePopup(res.passcode);
-                }).fail(function (xhr) {
-                    showToast('error', xhr.responseJSON?.message || 'Unable to regenerate passcode.');
-                });
-            });
+            confirmStaffApiAction($(this).data('url'), 'Regenerate Passcode',
+                'Generate a new passcode for this user?', 'Regenerate', true);
         });
 
-        $(document).on('click', '.staff-api-enable, .staff-api-disable', function (event) {
+        $(document).on('click', '.staff-api-disable', function (event) {
             event.preventDefault();
-            const url = $(this).data('url');
-            const enabling = $(this).hasClass('staff-api-enable');
-            Swal.fire({
-                title: enabling ? 'Enable Application Status?' : 'Disable Application Status?',
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonText: enabling ? 'Enable' : 'Disable'
-            }).then(function (result) {
-                if (!result.isConfirmed) return;
-                $.post(url, { _token: "{{ csrf_token() }}" }).done(function (res) {
-                    table.ajax.reload(null, false);
-                    if (enabling) {
-                        showPasscodePopup(res.passcode, 'Application Status Enabled');
-                    } else {
-                        showToast('success', res.message);
-                    }
-                }).fail(function (xhr) {
-                    showToast('error', xhr.responseJSON?.message || 'Unable to update application status.');
-                });
-            });
+            confirmStaffApiAction($(this).data('url'), 'Disable Application Status',
+                'Disable application login for this Staff user?', 'Disable', false);
         });
 
-        function showPasscodePopup(passcode, title = 'Passcode Regenerated') {
-            Swal.fire({
-                icon: 'success',
-                title: title,
-                html: '<p class="mb-2">The new passcode is:</p>' +
-                    '<input id="generatedPasscode" class="swal2-input text-center fw-bold" value="' + passcode + '" readonly>',
-                showCancelButton: true,
-                confirmButtonText: '<i class="fa-regular fa-copy me-1"></i> Copy Passcode',
-                cancelButtonText: 'Close',
-                focusConfirm: true
-            }).then(function (result) {
-                if (result.isConfirmed) {
-                    copyGeneratedPasscode(passcode);
+        $('#staffApiConfirmSubmit').on('click', function () {
+            if (!staffApiConfirmation) return;
+            const action = staffApiConfirmation;
+            const submit = $(this).prop('disabled', true);
+            $(staffApiConfirmModal).find('[data-bs-dismiss="modal"]').prop('disabled', true);
+            $.post(action.url, { _token: "{{ csrf_token() }}" }).done(function (res) {
+                table.ajax.reload(null, false);
+                if (action.regenerating) {
+                    $(staffApiConfirmModal).one('hidden.bs.modal', function () {
+                        showStaffApiPasscode(res.passcode, 'Passcode Regenerated');
+                    });
+                } else {
+                    showToast('success', res.message);
                 }
+                bootstrap.Modal.getOrCreateInstance(staffApiConfirmModal).hide();
+            }).fail(function (xhr) {
+                showToast('error', xhr.responseJSON?.message || 'Unable to update application status.');
+            }).always(function () {
+                submit.prop('disabled', false);
+                $(staffApiConfirmModal).find('[data-bs-dismiss="modal"]').prop('disabled', false);
             });
-        }
+        });
 
         function copyGeneratedPasscode(passcode) {
             if (navigator.clipboard && window.isSecureContext) {

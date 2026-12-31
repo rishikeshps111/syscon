@@ -27,6 +27,7 @@ it('loads joining date and account number from each staff profile in the shared 
         ->assertSee('123 Example Street')
         ->assertSee('value="Family Member"', false)
         ->assertSee('value="9876543210"', false)
+        ->assertDontSee('name="staff_api_module"', false)
         ->assertSee('id="age" type="number" class="form-control shadow-none" disabled', false);
 })->with([
     ['Staff', 'staffProfile', 'date_of_joining', 'bank_account_number'],

@@ -39,7 +39,7 @@ class StaffManagementController extends Controller implements HasMiddleware
             new Middleware(PermissionMiddleware::using('staff-management.view|housekeeping-management.view|controller-management.view|supervisor-management.view'), ['index', 'show', 'export', 'downloadPdf', 'statesByCountry', 'districtsByState', 'locationsByDistrict', 'reportingManagers']),
             new Middleware(PermissionMiddleware::using('staff-management.create|housekeeping-management.create|controller-management.create|supervisor-management.create'), ['create', 'store']),
             new Middleware(PermissionMiddleware::using('staff-management.edit|housekeeping-management.edit|controller-management.edit|supervisor-management.edit'), ['edit', 'update', 'status']),
-            new Middleware(PermissionMiddleware::using('staff-management.edit'), ['enableApi', 'disableApi', 'regeneratePasscode']),
+            new Middleware(PermissionMiddleware::using('staff-management.edit'), ['enableApi', 'updateApiModule', 'disableApi', 'regeneratePasscode']),
             new Middleware(PermissionMiddleware::using('staff-management.delete|housekeeping-management.delete|controller-management.delete|supervisor-management.delete'), ['destroy']),
         ];
     }
@@ -159,6 +159,7 @@ class StaffManagementController extends Controller implements HasMiddleware
         $role = $data['role'];
         $data['salary_components'] = SalaryComponents::templateAmountsForRole($role, (int) ($data['designation_id'] ?? 0));
         DB::transaction(function () use ($request, $data, $role, $previousRole, $staff_management): void {
+            $previousModule = $staff_management->staff_api_module;
             $credential = $role === 'Staff' ? ($data['password'] ?? null) : ($data['passcode'] ?? null);
             $staff_management->update([
                 'ref_code' => $data['ref_code'] ?? null,
@@ -168,6 +169,15 @@ class StaffManagementController extends Controller implements HasMiddleware
                 'phone' => $data['phone'],
                 'is_active' => $data['is_active'],
             ] + (filled($credential) ? ['password' => $credential] : []));
+            $newModule = $role === 'Staff' ? $previousModule : null;
+            if ($previousModule !== $newModule) {
+                $staff_management->forceFill(['staff_api_module' => $newModule])->save();
+                $this->revokeStaffApiTokens($staff_management);
+            }
+            if ($role !== 'Staff' && $staff_management->staff_api_enabled) {
+                $staff_management->forceFill(['staff_api_enabled' => false])->save();
+                $this->revokeStaffApiTokens($staff_management);
+            }
             $this->storeAvatar($request, $staff_management);
             $this->saveEmployeeProfile($staff_management, $role, $data);
             $this->syncAdditionalStaffDepots($staff_management, $role, $data);
@@ -244,15 +254,43 @@ class StaffManagementController extends Controller implements HasMiddleware
         return response()->json(['success' => true, 'message' => 'Status updated successfully.']);
     }
 
-    public function enableApi(User $staff_management)
+    public function enableApi(Request $request, User $staff_management)
     {
         abort_unless($staff_management->hasRole('Staff'), 404);
         abort_unless($staff_management->is_active && ! $staff_management->staff_api_enabled, 422);
+        $data = $request->validate([
+            'staff_api_module' => ['required', Rule::in(array_keys(User::STAFF_API_MODULES))],
+        ]);
 
-        $passcode = $this->newStaffPasscode($staff_management);
-        $staff_management->forceFill(['staff_api_enabled' => true])->save();
+        $passcode = DB::transaction(function () use ($staff_management, $data): string {
+            $staff_management->forceFill(['staff_api_module' => $data['staff_api_module']])->save();
+            $passcode = $this->newStaffPasscode($staff_management);
+            $staff_management->forceFill(['staff_api_enabled' => true])->save();
 
-        return response()->json(['success' => true, 'message' => 'Application status enabled.', 'passcode' => $passcode]);
+            return $passcode;
+        });
+
+        return response()->json(['success' => true, 'message' => 'Application status enabled.',
+            'staff_api_module' => $staff_management->staff_api_module, 'passcode' => $passcode]);
+    }
+
+    public function updateApiModule(Request $request, User $staff_management)
+    {
+        abort_unless($staff_management->hasRole('Staff'), 404);
+        abort_unless($staff_management->staff_api_enabled, 422);
+        $data = $request->validate([
+            'staff_api_module' => ['required', Rule::in(array_keys(User::STAFF_API_MODULES))],
+        ]);
+
+        if ($staff_management->staff_api_module !== $data['staff_api_module']) {
+            DB::transaction(function () use ($staff_management, $data): void {
+                $staff_management->forceFill(['staff_api_module' => $data['staff_api_module']])->save();
+                $this->revokeStaffApiTokens($staff_management);
+            });
+        }
+
+        return response()->json(['success' => true, 'message' => 'Staff app module updated.',
+            'staff_api_module' => $staff_management->staff_api_module]);
     }
 
     public function disableApi(User $staff_management)

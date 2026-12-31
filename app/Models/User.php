@@ -19,6 +19,12 @@ use Spatie\Permission\Traits\HasRoles;
 #[Hidden(['password', 'staff_api_passcode', 'remember_token'])]
 class User extends Authenticatable
 {
+    public const STAFF_API_MODULES = [
+        'hr' => 'HR Team Module',
+        'operations' => 'Operations Module',
+        'owner' => 'Owner Module',
+    ];
+
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable, HasRoles;
 

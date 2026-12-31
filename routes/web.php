@@ -606,6 +606,8 @@ Route::middleware(['auth', \App\Http\Middleware\EnforceDepotAccess::class])->gro
         ->name('staff-management.status');
     Route::post('/staff-management/{staff_management}/enable-api', [StaffManagementController::class, 'enableApi'])
         ->name('staff-management.enable-api');
+    Route::patch('/staff-management/{staff_management}/api-module', [StaffManagementController::class, 'updateApiModule'])
+        ->name('staff-management.api-module.update');
     Route::post('/staff-management/{staff_management}/disable-api', [StaffManagementController::class, 'disableApi'])
         ->name('staff-management.disable-api');
     Route::post('/staff-management/{staff_management}/regenerate-passcode', [StaffManagementController::class, 'regeneratePasscode'])

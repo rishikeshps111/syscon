@@ -7,7 +7,7 @@ use Spatie\Permission\Models\Role;
 
 function staffApiUser(): User
 {
-    $staff = User::factory()->create(['code' => 'MNGT001', 'password' => 'web-secret', 'is_active' => true]);
+    $staff = User::factory()->create(['code' => 'MNGT001', 'password' => 'web-secret', 'is_active' => true, 'staff_api_module' => 'hr']);
     $staff->assignRole(Role::findOrCreate('Staff', 'web'));
 
     return $staff;
@@ -29,7 +29,7 @@ it('enables Staff API login while preserving the web password and returns Staff 
     $passwordHash = $staff->password;
 
     $passcode = $this->actingAs(staffApiAdmin())
-        ->postJson(route('staff-management.enable-api', $staff))
+        ->postJson(route('staff-management.enable-api', $staff), ['staff_api_module' => 'hr'])
         ->assertOk()
         ->json('passcode');
 
@@ -81,7 +81,7 @@ it('blocks Staff API access after three wrong passcodes without deactivating web
 it('regenerates Staff passcode and revokes Staff tokens on regeneration disable and deactivation', function () {
     $staff = staffApiUser();
     $this->actingAs(staffApiAdmin());
-    $first = $this->postJson(route('staff-management.enable-api', $staff))->assertOk()->json('passcode');
+    $first = $this->postJson(route('staff-management.enable-api', $staff), ['staff_api_module' => 'hr'])->assertOk()->json('passcode');
     $staff->createToken('Staff App', ['type:staff']);
 
     $second = $this->postJson(route('staff-management.regenerate-passcode', $staff))->assertOk()->json('passcode');
@@ -95,7 +95,7 @@ it('regenerates Staff passcode and revokes Staff tokens on regeneration disable 
     $this->postJson(route('staff-management.disable-api', $staff))->assertOk();
     expect($staff->refresh()->staff_api_enabled)->toBeFalse()->and($staff->tokens()->count())->toBe(0);
 
-    $this->postJson(route('staff-management.enable-api', $staff))->assertOk();
+    $this->postJson(route('staff-management.enable-api', $staff), ['staff_api_module' => 'hr'])->assertOk();
     $staff->createToken('Staff App', ['type:staff']);
     $this->postJson(route('staff-management.status'), ['id' => $staff->id, 'status' => false])->assertOk();
     expect($staff->refresh()->is_active)->toBeFalse()->and($staff->tokens()->count())->toBe(0);
@@ -104,13 +104,83 @@ it('regenerates Staff passcode and revokes Staff tokens on regeneration disable 
 it('requires an active Staff target and Staff edit permission for API access actions', function () {
     $staff = staffApiUser();
     $this->actingAs(staffApiAdmin(false))
-        ->postJson(route('staff-management.enable-api', $staff))->assertForbidden();
+        ->postJson(route('staff-management.enable-api', $staff), ['staff_api_module' => 'hr'])->assertForbidden();
+    $this->patchJson(route('staff-management.api-module.update', $staff),
+        ['staff_api_module' => 'operations'])->assertForbidden();
 
     $this->actingAs(staffApiAdmin());
     $staff->update(['is_active' => false]);
-    $this->postJson(route('staff-management.enable-api', $staff))->assertUnprocessable();
+    $this->postJson(route('staff-management.enable-api', $staff), ['staff_api_module' => 'hr'])->assertUnprocessable();
+    $this->patchJson(route('staff-management.api-module.update', $staff),
+        ['staff_api_module' => 'operations'])->assertUnprocessable();
 
     $other = User::factory()->create();
     $other->assignRole(Role::findOrCreate('Controller', 'web'));
-    $this->postJson(route('staff-management.enable-api', $other))->assertNotFound();
+    $this->postJson(route('staff-management.enable-api', $other), ['staff_api_module' => 'hr'])->assertNotFound();
+});
+
+it('requires a selected module before enabling Staff app access', function () {
+    $staff = staffApiUser();
+
+    $this->actingAs(staffApiAdmin())
+        ->postJson(route('staff-management.enable-api', $staff))->assertUnprocessable()
+        ->assertJsonValidationErrors('staff_api_module');
+    $this->postJson(route('staff-management.enable-api', $staff), ['staff_api_module' => 'invalid'])
+        ->assertUnprocessable()->assertJsonValidationErrors('staff_api_module');
+    expect($staff->refresh()->staff_api_enabled)->toBeFalse();
+});
+
+it('sets and edits Staff app module without changing the passcode', function () {
+    $staff = staffApiUser();
+    $staff->forceFill(['staff_api_module' => null])->save();
+    $this->actingAs(staffApiAdmin());
+
+    $passcode = $this->postJson(route('staff-management.enable-api', $staff),
+        ['staff_api_module' => 'operations'])->assertOk()
+        ->assertJsonPath('staff_api_module', 'operations')->json('passcode');
+    $staff->refresh();
+    $staff->createToken('Staff App', ['type:staff']);
+
+    $this->patchJson(route('staff-management.api-module.update', $staff),
+        ['staff_api_module' => 'operations'])->assertOk();
+    expect($staff->tokens()->count())->toBe(1);
+
+    $this->patchJson(route('staff-management.api-module.update', $staff),
+        ['staff_api_module' => 'owner'])->assertOk()->assertJsonPath('staff_api_module', 'owner');
+    expect($staff->refresh()->tokens()->count())->toBe(0)
+        ->and(Hash::check($passcode, $staff->staff_api_passcode))->toBeTrue();
+
+    $this->patchJson(route('staff-management.api-module.update', $staff),
+        ['staff_api_module' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('staff_api_module');
+    $this->postJson(route('staff-management.disable-api', $staff))->assertOk();
+    expect($staff->refresh()->staff_api_module)->toBe('owner');
+    $this->postJson(route('staff-management.enable-api', $staff),
+        ['staff_api_module' => 'owner'])->assertOk();
+});
+
+it('exposes the selected Staff module and restricts HR and Operations APIs', function () {
+    $staff = staffApiUser();
+    $staff->forceFill(['staff_api_enabled' => true, 'staff_api_passcode' => '123456'])->save();
+
+    $login = $this->postJson('/api/v1/login', [
+        'phone' => $staff->code, 'passcode' => '123456', 'type' => 'staff',
+    ])->assertOk()->assertJsonPath('data.user.staff_api_module', 'hr');
+    $token = $login->json('data.access_token');
+    $this->withToken($token)->getJson('/api/v1/me')
+        ->assertOk()->assertJsonPath('data.user.staff_api_module', 'hr');
+    $this->withToken($token)->getJson('/api/v1/staff')->assertOk();
+    $this->withToken($token)->getJson('/api/v1/oems')->assertForbidden();
+    $this->withToken($token)->getJson('/api/v1/vehicles/detail?vehicle_code=UNKNOWN')->assertForbidden();
+
+    $staff->forceFill(['staff_api_module' => 'operations'])->save();
+    $this->withToken($token)->getJson('/api/v1/staff')->assertForbidden();
+    $this->withToken($token)->getJson('/api/v1/oems')->assertOk();
+    $this->withToken($token)->getJson('/api/v1/vehicles')->assertOk();
+
+    $staff->forceFill(['staff_api_module' => 'owner'])->save();
+    $this->withToken($token)->getJson('/api/v1/me')
+        ->assertOk()->assertJsonPath('data.user.staff_api_module', 'owner');
+    $this->withToken($token)->getJson('/api/v1/staff')->assertForbidden();
+    $this->withToken($token)->getJson('/api/v1/oems')->assertForbidden();
+    $this->withToken($token)->getJson('/api/v1/vehicles/detail?vehicle_code=UNKNOWN')->assertForbidden();
 });

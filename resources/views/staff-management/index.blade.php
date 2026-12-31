@@ -142,6 +142,69 @@
             </div>
         </div>
     </section>
+    @can('staff-management.edit')
+        <div class="modal fade" id="staffApiModuleModal" tabindex="-1" aria-labelledby="staffApiModuleTitle" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form id="staffApiModuleForm">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="staffApiModuleTitle">Staff App Module</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <label for="staffApiModuleSelect" class="form-label">Staff app module <span class="text-danger">*</span></label>
+                            <select id="staffApiModuleSelect" name="staff_api_module" class="form-select" required>
+                                <option value="">Select a module</option>
+                                @foreach (\App\Models\User::STAFF_API_MODULES as $moduleCode => $moduleLabel)
+                                    <option value="{{ $moduleCode }}">{{ $moduleLabel }}</option>
+                                @endforeach
+                            </select>
+                            <div id="staffApiModuleError" class="text-danger small mt-2 d-none" role="alert"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-primary" id="staffApiModuleSubmit">Save</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endcan
+    @canany(['staff-management.edit', 'controller-management.edit', 'supervisor-management.edit'])
+        <div class="modal fade" id="staffApiConfirmModal" tabindex="-1" aria-labelledby="staffApiConfirmTitle" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="staffApiConfirmTitle">Confirm</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body" id="staffApiConfirmMessage"></div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-primary" id="staffApiConfirmSubmit">Confirm</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="modal fade" id="staffApiPasscodeModal" tabindex="-1" aria-labelledby="staffApiPasscodeTitle" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="staffApiPasscodeTitle">Staff App Passcode</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <label for="generatedPasscode" class="form-label">New passcode</label>
+                        <input id="generatedPasscode" class="form-control text-center fw-bold" readonly>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-primary" id="copyStaffApiPasscode">Copy Passcode</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endcanany
     @section('scripts')
         @include('staff-management.partials.js')
     @endsection

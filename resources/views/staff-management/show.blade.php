@@ -63,6 +63,7 @@
                                 <h3>{{ $record->name }}</h3>
                                 <ul>
                                     <li>Staff Code : <span>{{ $record->code ?: '-' }}</span></li>
+                                    <li>Staff app module : <span>{{ \App\Models\User::STAFF_API_MODULES[$record->staff_api_module] ?? '-' }}</span></li>
                                     <li>Email : <span>{{ $record->email ?: '-' }}</span></li>
                                     <li>Phone : <span>{{ $record->full_phone ?: '-' }}</span></li>
                                     <li>Date of Birth : <span>{{ $date($profile?->date_of_birth) }}</span></li>

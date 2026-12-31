@@ -64,6 +64,10 @@ function directoryStaff(Depot $depot, string $name, ?Designation $designation = 
 
 function directoryToken(User $user, string $ability = 'type:staff'): string
 {
+    if ($user->hasRole('Staff') && $user->staff_api_enabled && ! $user->staff_api_module) {
+        $user->forceFill(['staff_api_module' => 'hr'])->save();
+    }
+
     return $user->createToken('Staff App', [$ability])->plainTextToken;
 }
 

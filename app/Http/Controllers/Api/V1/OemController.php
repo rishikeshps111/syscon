@@ -87,6 +87,7 @@ class OemController extends Controller
                 'original_name' => $document->original_name,
                 'is_verified' => $document->is_verified,
                 'expiry_date' => $document->expiry_date?->toDateString(),
+                'preview_url' => Storage::disk('public')->url($document->file_path),
             ]);
 
         return response()->json(['success' => true, 'data' => $documents]);
