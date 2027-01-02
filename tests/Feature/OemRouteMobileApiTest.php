@@ -123,6 +123,7 @@ it('filters accessible routes and previews their stops in order', function () {
     ]))->assertOk()->assertJsonPath('data.total', 1)
         ->assertJsonPath('data.data.0.id', $visible->id)
         ->assertJsonPath('data.data.0.start_point_short_name', 'HOME')
+        ->assertJsonPath('data.data.0.end_point_short_name', 'DEST')
         ->assertJsonPath('data.data.0.route_type', 'Intercity');
 
     $this->withToken($token)->getJson('/api/v1/routes?per_page=1')
@@ -133,10 +134,20 @@ it('filters accessible routes and previews their stops in order', function () {
         ->assertOk()->assertJsonPath('data.route_code', 'RT-ALPHA')
         ->assertJsonPath('data.start_depot.short_name', 'HOME')
         ->assertJsonPath('data.end_depot.short_name', 'DEST')
-        ->assertJsonPath('data.stops.0.name', 'First stop')
-        ->assertJsonPath('data.stops.1.name', 'Second stop');
+        ->assertJsonCount(4, 'data.stops')
+        ->assertJsonPath('data.stops.0.type', 'start')
+        ->assertJsonPath('data.stops.0.depot_id', $home->id)
+        ->assertJsonPath('data.stops.1.name', 'First stop')
+        ->assertJsonPath('data.stops.1.type', 'stop')
+        ->assertJsonPath('data.stops.2.name', 'Second stop')
+        ->assertJsonPath('data.stops.3.type', 'end')
+        ->assertJsonPath('data.stops.3.depot_id', $destination->id);
 
     $this->withToken($token)->getJson('/api/v1/routes/'.$otherVisible->id)
-        ->assertOk()->assertJsonCount(0, 'data.stops');
+        ->assertOk()->assertJsonPath('data.start_depot.short_name', 'DEST')
+        ->assertJsonPath('data.end_depot.short_name', 'HOME')
+        ->assertJsonCount(2, 'data.stops')
+        ->assertJsonPath('data.stops.0.type', 'start')
+        ->assertJsonPath('data.stops.1.type', 'end');
     $this->withToken($token)->getJson('/api/v1/routes/'.$hidden->id)->assertNotFound();
 });

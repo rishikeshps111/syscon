@@ -7,7 +7,9 @@ use App\Models\DocumentType;
 use App\Models\Location;
 use App\Models\Oem;
 use App\Models\Route as ManagedRoute;
+use App\Models\Roster;
 use App\Models\State;
+use App\Models\Trip;
 use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Support\Facades\Storage;
@@ -95,16 +97,27 @@ it('shows vehicle details with counts and recent activity and protects document 
     ]);
     $documentType = DocumentType::create(['code' => 'VM-DOC', 'name' => 'Vehicle Document',
         'applicable_for' => 'vehicle']);
+    $trip = Trip::create(['route_id' => $route->id, 'depot_id' => $home->id, 'code' => 'VM-TRIP']);
 
     foreach (range(1, 6) as $number) {
         $vehicle->maintenanceLogs()->create(['maintenance_type' => 'Service',
             'service_date' => '2026-01-0'.$number, 'status' => 'Closed']);
         $vehicle->fuelLogs()->create(['fuel_type' => 'ELECTRIC',
             'quantity' => $number, 'date' => '2026-01-0'.$number]);
-        $vehicle->assignments()->create(['driver_id' => $driver->id,
-            'route_id' => $route->id, 'assigned_from' => '2026-01-0'.$number.' 09:00:00',
-            'status' => 'Active']);
+        $date = '2026-01-0'.$number;
+        $sheet = $trip->sheets()->create(['code' => 'VM-SHEET-'.$number, 'date' => $date, 'status' => 'pending']);
+        $entry = $sheet->entries()->create(['code' => 'VM-ENTRY-'.$number, 'status' => 'pending']);
+        $roster = Roster::create(['code' => 'VM-ROSTER-'.$number,
+            'state_id' => $home->state_id, 'oem_id' => $vehicle->oem_id,
+            'depot_id' => $home->id, 'duty_date' => $date,
+            'shift_type' => 'morning', 'shift_start_time' => '09:00:00',
+            'shift_end_time' => '17:00:00', 'vehicle_id' => $vehicle->id,
+            'status' => 'assigned']);
+        $entry->rosters()->attach($roster);
     }
+    $vehicle->assignments()->create(['driver_id' => $driver->id,
+        'route_id' => $route->id, 'assigned_from' => '2026-01-01 09:00:00',
+        'status' => 'Active']);
     Storage::disk('public')->put('vehicle-documents/example.pdf', 'example');
     $document = $vehicle->documents()->create(['document_type_id' => $documentType->id,
         'file_path' => 'vehicle-documents/example.pdf',
@@ -120,6 +133,9 @@ it('shows vehicle details with counts and recent activity and protects document 
         ->assertJsonPath('data.summary.fuel_logs', 6)
         ->assertJsonPath('data.summary.documents', 1)
         ->assertJsonCount(5, 'data.recent_assignments')
+        ->assertJsonPath('data.recent_assignments.0.roster_code', 'VM-ROSTER-6')
+        ->assertJsonPath('data.recent_assignments.0.trip_code', 'VM-SHEET-6')
+        ->assertJsonPath('data.recent_assignments.0.trip_date', '2026-01-06')
         ->assertJsonCount(5, 'data.recent_maintenance')
         ->assertJsonCount(5, 'data.recent_fuel_logs')
         ->assertJsonPath('data.recent_maintenance.0.service_date', '2026-01-06')

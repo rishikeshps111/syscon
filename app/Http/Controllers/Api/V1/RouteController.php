@@ -27,7 +27,8 @@ class RouteController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $query = $this->accessibleRoutes($request)->with([
-            'startPoint:id,name,short_name', 'endPoint:id,name,short_name',
+            'startPoint' => fn ($query) => $query->withoutGlobalScope('depot_access')->select('id', 'name', 'short_name'),
+            'endPoint' => fn ($query) => $query->withoutGlobalScope('depot_access')->select('id', 'name', 'short_name'),
         ]);
         if (filled($filters['search_text'] ?? null)) {
             $search = trim($filters['search_text']);
@@ -70,9 +71,45 @@ class RouteController extends Controller
         $route = $this->accessibleRoutes($request)->findOrFail($route->id);
         $route->load([
             'state:id,name', 'district:id,state_id,name',
-            'startPoint:id,name,short_name', 'endPoint:id,name,short_name',
+            'startPoint' => fn ($query) => $query->withoutGlobalScope('depot_access')->select('id', 'name', 'short_name'),
+            'endPoint' => fn ($query) => $query->withoutGlobalScope('depot_access')->select('id', 'name', 'short_name'),
             'stops' => fn ($query) => $query->orderBy('position')->orderBy('id'),
         ]);
+
+        $stops = collect();
+        if ($route->startPoint) {
+            $stops->push([
+                'id' => null,
+                'depot_id' => $route->startPoint->id,
+                'type' => 'start',
+                'name' => $route->startPoint->name,
+                'short_name' => $route->startPoint->short_name,
+                'position' => 0,
+                'expected_reach_time' => null,
+            ]);
+        }
+        foreach ($route->stops as $stop) {
+            $stops->push([
+                'id' => $stop->id,
+                'depot_id' => null,
+                'type' => 'stop',
+                'name' => $stop->name,
+                'short_name' => null,
+                'position' => $stop->position,
+                'expected_reach_time' => $stop->expected_reach_time,
+            ]);
+        }
+        if ($route->endPoint) {
+            $stops->push([
+                'id' => null,
+                'depot_id' => $route->endPoint->id,
+                'type' => 'end',
+                'name' => $route->endPoint->name,
+                'short_name' => $route->endPoint->short_name,
+                'position' => ((int) $route->stops->max('position')) + 1,
+                'expected_reach_time' => null,
+            ]);
+        }
 
         return response()->json(['success' => true, 'data' => $this->summary($route) + [
             'state' => $route->state?->name,
@@ -87,12 +124,7 @@ class RouteController extends Controller
                 'name' => $route->endPoint->name,
                 'short_name' => $route->endPoint->short_name,
             ] : null,
-            'stops' => $route->stops->map(fn ($stop) => [
-                'id' => $stop->id,
-                'name' => $stop->name,
-                'position' => $stop->position,
-                'expected_reach_time' => $stop->expected_reach_time,
-            ])->values(),
+            'stops' => $stops,
         ]]);
     }
 

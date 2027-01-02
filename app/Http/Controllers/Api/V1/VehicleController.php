@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\VehicleResource;
 use App\Models\Oem;
 use App\Models\State;
+use App\Models\TripSheet;
 use App\Models\TripSheetEntry;
 use App\Models\Vehicle;
 use App\Models\VehicleDocument;
@@ -97,7 +98,7 @@ class VehicleController extends Controller
         $vehicle = $this->accessibleVehicles($request)->with([
             'state:id,name', 'oem:id,oem_name', 'depot:id,name',
             'branch:id,name', 'vehicleClassification:id,title',
-        ])->withCount(['assignments', 'maintenanceLogs', 'fuelLogs', 'documents'])
+        ])->withCount(['maintenanceLogs', 'fuelLogs', 'documents'])
             ->findOrFail($vehicle->id);
 
         $documents = $vehicle->documents()->with('documentType:id,name')->latest('id')->get()
@@ -107,17 +108,37 @@ class VehicleController extends Controller
                 'original_name' => $document->original_name,
                 'is_verified' => $document->is_verified,
                 'expiry_date' => $document->expiry_date?->toDateString(),
-                'preview_url' => route('api.v1.vehicles.documents.preview', [$vehicle, $document]),
+                'preview_url' => $document->file_path ? Storage::disk('public')->url($document->file_path) : null,
             ]);
-        $assignments = $vehicle->assignments()->with(['driver:id,name', 'route:id,route_name'])
-            ->latest('id')->limit(5)->get()->map(fn ($assignment) => [
-                'id' => $assignment->id,
-                'driver_name' => $assignment->driver?->name,
-                'route_name' => $assignment->route?->route_name,
-                'status' => $assignment->status,
-                'assigned_from' => $assignment->assigned_from?->toIso8601String(),
-                'assigned_to' => $assignment->assigned_to?->toIso8601String(),
-            ]);
+        $assignmentQuery = TripSheetEntry::withoutGlobalScope('depot_access')
+            ->whereHas('rosters', fn (Builder $query) => $query->where('vehicle_id', $vehicle->id));
+        $assignmentCount = (clone $assignmentQuery)->count();
+        $assignments = $assignmentQuery->with([
+            'sheet' => fn ($query) => $query->withoutGlobalScope('depot_access')->select('id', 'code', 'date', 'status'),
+            'rosters' => fn ($query) => $query->where('vehicle_id', $vehicle->id)
+                ->with(['driverProfile' => fn ($profile) => $profile
+                    ->withoutGlobalScope('depot_access')->with('user:id,code,name')])
+                ->latest('rosters.id'),
+        ])->orderByDesc(
+            TripSheet::withoutGlobalScope('depot_access')->select('date')
+                ->whereColumn('trip_sheets.id', 'trip_sheet_entries.trip_sheet_id')->limit(1)
+        )->orderByDesc('trip_sheet_entries.id')->limit(5)->get()->map(function (TripSheetEntry $entry) {
+            $roster = $entry->rosters->first();
+
+            return [
+                'id' => $entry->id,
+                'roster_code' => $roster?->code,
+                'trip_code' => $entry->sheet?->code,
+                'driver_name' => $roster?->driverProfile?->user?->name,
+                'trip_date' => $entry->sheet?->date?->toDateString(),
+                'actual_start_time' => $entry->actual_start_time,
+                'actual_reach_time' => $entry->actual_reach_time,
+                'starting_km' => $entry->starting_km,
+                'ending_km' => $entry->ending_km,
+                'trip_status' => $entry->sheet?->status,
+                'status' => $entry->sheet?->status,
+            ];
+        });
         $maintenance = $vehicle->maintenanceLogs()->latest('id')->limit(5)->get()
             ->map(fn ($log) => [
                 'id' => $log->id,
@@ -144,7 +165,7 @@ class VehicleController extends Controller
             'vehicle_type_name' => Vehicle::TYPES[$vehicle->vehicle_type] ?? $vehicle->vehicle_type,
             'fuel_type_name' => Vehicle::FUEL_TYPES[$vehicle->fuel_type] ?? $vehicle->fuel_type,
             'summary' => [
-                'assignments' => $vehicle->assignments_count,
+                'assignments' => $assignmentCount,
                 'maintenance_logs' => $vehicle->maintenance_logs_count,
                 'fuel_logs' => $vehicle->fuel_logs_count,
                 'documents' => $vehicle->documents_count,
